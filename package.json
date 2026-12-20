@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:arquivo": "tsc && vite build --mode arquivo",
     "preview": "vite preview",
     "test": "vitest run"
   },
@@ -28,6 +29,7 @@
     "fake-indexeddb": "^6.2.9",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
+    "vite-plugin-singlefile": "^2.3.4",
     "vitest": "^5.1.2"
   },
   "private": true
