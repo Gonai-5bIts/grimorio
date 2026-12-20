@@ -1,20 +1,28 @@
 import { db } from './db';
 import { uid } from './repo';
 import {
-  EXPORT_FORMAT, EXPORT_VERSION, type CampaignExport, type Entity, type Id,
+  EXPORT_FORMAT, EXPORT_VERSION, type Campaign, type CampaignExport, type Entity, type EntityImage, type Id,
+  type Relationship, type Session,
 } from './types';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
 import { withoutHistory } from '../lib/history';
+import { isQuotaError } from '../lib/save';
 
 export async function exportCampaign(campaignId: Id): Promise<CampaignExport> {
   const campaign = await db.campaigns.get(campaignId);
   if (!campaign) throw new Error('Campanha não encontrada.');
-  const [entities, relationships, sessions] = await Promise.all([
+  const [entities, images, relationships, sessions] = await Promise.all([
     db.entities.where('campaignId').equals(campaignId).toArray(),
+    db.images.where('campaignId').equals(campaignId).toArray(),
     db.relationships.where('campaignId').equals(campaignId).toArray(),
     db.sessions.where('campaignId').equals(campaignId).toArray(),
   ]);
-  return { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: Date.now(), campaign, entities, relationships, sessions };
+  // o arquivo continua com a imagem dentro de cada elemento (formato inalterado)
+  const img = new Map(images.map((i) => [i.id, i.data]));
+  return {
+    format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: Date.now(), campaign,
+    entities: entities.map((e) => ({ ...e, image: img.get(e.id) ?? '' })), relationships, sessions,
+  };
 }
 
 export async function exportAll(): Promise<CampaignExport[]> {
@@ -22,20 +30,85 @@ export async function exportAll(): Promise<CampaignExport[]> {
   return Promise.all(cs.map((c) => exportCampaign(c.id)));
 }
 
-const isObj = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null;
+// ---------- validação da importação ----------
+// Arquivos podem vir de outras pessoas: tudo é conferido e normalizado campo a
+// campo, para que um valor de tipo errado não quebre telas depois.
+const isObj = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const str = (v: unknown, d = '') => (typeof v === 'string' ? v : d);
+const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+const strArr = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+const strRec = (v: unknown): Record<string, string> =>
+  (isObj(v) ? Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === 'string')) : {});
+/** só imagens embutidas: um link externo faria o navegador buscar algo de terceiros */
+const safeImage = (v: unknown) => (typeof v === 'string' && /^data:image\/(png|jpe?g|webp|gif|avif);base64,[A-Za-z0-9+/=]+$/.test(v) ? v : '');
+const color = (v: unknown) => (typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v) ? v : '#a8a296');
+const ITEM_STATUS = ['planned', 'done', 'postponed'] as const;
 
-/** Valida a estrutura mínima; lança erro legível se algo estiver errado. */
-export function validateExport(v: unknown): CampaignExport {
-  if (!isObj(v) || v.format !== EXPORT_FORMAT) throw new Error('Arquivo não é uma campanha exportada pelo Grimório.');
-  if (typeof v.version !== 'number' || v.version > EXPORT_VERSION) throw new Error('Arquivo criado por uma versão mais nova do app.');
+/** Migrações do formato de exportação: versão N → N+1. Hoje só existe a 1. */
+const MIGRATIONS: Record<number, (d: Record<string, any>) => Record<string, any>> = {};
+
+function sanitizeEntity(e: Record<string, any>, now: number): Entity {
+  const pos = isObj(e.pos) && Number.isFinite(e.pos.x) && Number.isFinite(e.pos.y) ? { x: e.pos.x, y: e.pos.y } : null;
+  return {
+    id: e.id, campaignId: str(e.campaignId), kind: e.kind,
+    name: str(e.name, 'Sem nome'), category: str(e.category), image: safeImage(e.image), summary: str(e.summary),
+    fields: strRec(e.fields), content: str(e.content), secret: str(e.secret),
+    customFields: (Array.isArray(e.customFields) ? e.customFields : []).filter(isObj).map((f) => ({
+      id: str(f.id) || uid(), label: str(f.label), value: str(f.value), ...(f.secret ? { secret: true } : {}),
+    })),
+    tags: strArr(e.tags), favorite: !!e.favorite, parentId: typeof e.parentId === 'string' ? e.parentId : null, pos,
+    createdAt: num(e.createdAt, now), updatedAt: num(e.updatedAt, now),
+  };
+}
+
+function sanitizeSession(s: Record<string, any>, i: number, now: number): Session {
+  return {
+    id: str(s.id) || uid(), campaignId: str(s.campaignId), number: num(s.number, i + 1), title: str(s.title, `Sessão ${i + 1}`),
+    date: str(s.date), status: s.status === 'done' ? 'done' : 'planned',
+    items: (Array.isArray(s.items) ? s.items : []).filter(isObj).map((it) => ({
+      id: str(it.id) || uid(), kind: it.kind === 'objective' ? 'objective' : 'event', text: str(it.text),
+      status: ITEM_STATUS.includes(it.status) ? it.status : 'planned',
+    })),
+    prep: str(s.prep), notes: str(s.notes), summary: str(s.summary), highlights: str(s.highlights),
+    linkedIds: strArr(s.linkedIds), createdAt: num(s.createdAt, now), updatedAt: num(s.updatedAt, now),
+  };
+}
+
+/** Valida a estrutura e devolve uma cópia normalizada; lança erro legível se algo estiver errado. */
+export function validateExport(input: unknown): CampaignExport {
+  if (!isObj(input) || input.format !== EXPORT_FORMAT) throw new Error('Arquivo não é uma campanha exportada pelo Grimório.');
+  if (typeof input.version !== 'number' || input.version > EXPORT_VERSION) throw new Error('Arquivo criado por uma versão mais nova do app.');
+  let v = input;
+  for (let n = v.version; n < EXPORT_VERSION; n++) v = MIGRATIONS[n]?.(v) ?? v;
   if (!isObj(v.campaign) || typeof v.campaign.name !== 'string') throw new Error('Dados da campanha ausentes.');
   for (const k of ['entities', 'relationships', 'sessions'] as const) {
     if (!Array.isArray(v[k])) throw new Error(`Lista "${k}" ausente ou inválida.`);
   }
-  for (const e of v.entities) {
-    if (!isObj(e) || typeof e.id !== 'string' || !KIND_ORDER.includes(e.kind)) throw new Error('Elemento inválido no arquivo.');
-  }
-  return v as CampaignExport;
+  const now = Date.now();
+  const ids = new Set<string>();
+  const entities = v.entities.map((e: unknown) => {
+    if (!isObj(e) || typeof e.id !== 'string' || !e.id || !KIND_ORDER.includes(e.kind)) throw new Error('Elemento inválido no arquivo.');
+    if (ids.has(e.id)) throw new Error('O arquivo tem dois elementos com o mesmo id: ele parece corrompido.');
+    ids.add(e.id);
+    return sanitizeEntity(e, now);
+  });
+  const relationships: Relationship[] = v.relationships
+    .filter((r: unknown): r is Record<string, any> => isObj(r) && typeof r.sourceId === 'string' && typeof r.targetId === 'string')
+    .map((r: Record<string, any>) => ({
+      id: str(r.id) || uid(), campaignId: str(r.campaignId), sourceId: r.sourceId, targetId: r.targetId,
+      typeId: typeof r.typeId === 'string' ? r.typeId : null, label: str(r.label),
+      createdAt: num(r.createdAt, now), updatedAt: num(r.updatedAt, now),
+    }));
+  const sessions = v.sessions.filter(isObj).map((s: Record<string, any>, i: number) => sanitizeSession(s, i, now));
+  const c = v.campaign;
+  const campaign: Campaign = {
+    id: str(c.id), name: c.name, description: str(c.description), system: str(c.system),
+    relationTypes: (Array.isArray(c.relationTypes) ? c.relationTypes : [])
+      .filter((t: unknown): t is Record<string, any> => isObj(t) && typeof t.id === 'string')
+      .map((t: Record<string, any>) => ({ id: t.id, label: str(t.label, 'relacionado a'), color: color(t.color) })),
+    createdAt: num(c.createdAt, now), updatedAt: num(c.updatedAt, now),
+  };
+  return { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: num(v.exportedAt, now), campaign, entities, relationships, sessions };
 }
 
 /**
@@ -49,45 +122,44 @@ async function importCampaignRaw(raw: unknown, nameSuffix: string): Promise<Id> 
   const m = (id: Id | null | undefined) => (id ? map.get(id) ?? null : null);
   const campaignId = uid();
   data.entities.forEach((e) => map.set(e.id, uid()));
-  const relTypes = (data.campaign.relationTypes ?? []).map((t) => {
+  const relTypes = data.campaign.relationTypes.map((t) => {
     const nid = uid(); map.set(t.id, nid); return { ...t, id: nid };
   });
 
+  const images: EntityImage[] = [];
   const entities: Entity[] = data.entities.map((e) => {
-    const fields = { ...(e.fields ?? {}) };
+    const fields = { ...e.fields };
     KINDS[e.kind].fields.filter((f) => f.ref).forEach((f) => { if (fields[f.key]) fields[f.key] = m(fields[f.key]) ?? ''; });
-    return {
-      ...e,
-      id: map.get(e.id)!, campaignId, fields,
-      parentId: m(e.parentId),
-      tags: e.tags ?? [], customFields: e.customFields ?? [],
-      content: e.content ?? '', secret: e.secret ?? '', image: e.image ?? '', summary: e.summary ?? '',
-      favorite: !!e.favorite, pos: e.pos ?? null,
-    };
+    const id = map.get(e.id)!;
+    if (e.image) images.push({ id, campaignId, data: e.image, updatedAt: e.updatedAt });
+    return { ...e, id, campaignId, fields, parentId: m(e.parentId), image: '' };
   });
   const relationships = data.relationships
     .filter((r) => map.has(r.sourceId) && map.has(r.targetId))
     .map((r) => ({ ...r, id: uid(), campaignId, sourceId: map.get(r.sourceId)!, targetId: map.get(r.targetId)!, typeId: m(r.typeId) }));
   const sessions = data.sessions.map((s) => ({
     ...s, id: uid(), campaignId,
-    linkedIds: (s.linkedIds ?? []).map((x) => map.get(x)).filter(Boolean) as Id[],
-    items: s.items ?? [],
+    linkedIds: s.linkedIds.map((x) => map.get(x)).filter(Boolean) as Id[],
   }));
 
-  await db.transaction('rw', [db.campaigns, db.entities, db.relationships, db.sessions], async () => {
+  await db.transaction('rw', [db.campaigns, db.entities, db.images, db.relationships, db.sessions], async () => {
     await db.campaigns.add({
       ...data.campaign, id: campaignId, relationTypes: relTypes,
       name: data.campaign.name + nameSuffix, updatedAt: Date.now(),
     });
     await db.entities.bulkAdd(entities);
+    await db.images.bulkAdd(images);
     await db.relationships.bulkAdd(relationships);
     await db.sessions.bulkAdd(sessions);
   });
   return campaignId;
 }
 
+const MAX_IMPORT_BYTES = 150 * 1024 * 1024;
+
 /** Aceita um arquivo de campanha ou um backup completo (lista). Retorna ids criados. */
 export async function importFile(text: string): Promise<Id[]> {
+  if (text.length > MAX_IMPORT_BYTES) throw new Error('Arquivo grande demais (limite de 150 MB).');
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch { throw new Error('O arquivo não é um JSON válido.'); }
   const list = Array.isArray(parsed) ? parsed : [parsed];
@@ -100,15 +172,45 @@ export async function importFile(text: string): Promise<Id[]> {
 
 // ---------- Backups automáticos (dentro do IndexedDB) ----------
 const MAX_BACKUPS = 10;
+/** teto de espaço dos backups de uma campanha: com muitas imagens, 10 cópias pesariam demais */
+export const MAX_BACKUP_CHARS = 40 * 1024 * 1024;
+
+/** Assinatura barata: muda quando qualquer registro da campanha muda. */
+async function signature(campaignId: Id) {
+  const [c, ents, imgs, rels, sess] = await Promise.all([
+    db.campaigns.get(campaignId),
+    db.entities.where('campaignId').equals(campaignId).toArray(),
+    db.images.where('campaignId').equals(campaignId).toArray(),
+    db.relationships.where('campaignId').equals(campaignId).toArray(),
+    db.sessions.where('campaignId').equals(campaignId).toArray(),
+  ]);
+  const max = (xs: { updatedAt: number }[]) => xs.reduce((m, x) => Math.max(m, x.updatedAt || 0), 0);
+  const pos = ents.reduce((s, e) => s + (e.pos ? e.pos.x * 3 + e.pos.y : 0), 0);
+  return [c?.updatedAt, ents.length, max(ents), imgs.length, max(imgs), rels.length, max(rels), sess.length, max(sess), Math.round(pos)].join('|');
+}
 
 export async function createBackup(campaignId: Id, label = 'Automático') {
-  const data = JSON.stringify(await exportCampaign(campaignId));
-  const last = await db.backups.where('campaignId').equals(campaignId).sortBy('createdAt');
-  if (label === 'Automático' && last.length && last[last.length - 1].data === data) return; // nada mudou
-  await db.backups.add({ id: uid(), campaignId, createdAt: Date.now(), label, data });
-  const all = await db.backups.where('campaignId').equals(campaignId).sortBy('createdAt');
-  const excess = all.length - MAX_BACKUPS;
-  if (excess > 0) await db.backups.bulkDelete(all.slice(0, excess).map((b) => b.id));
+  const sig = await signature(campaignId);
+  const list = await db.backups.where('campaignId').equals(campaignId).sortBy('createdAt');
+  if (label === 'Automático' && list.length && list[list.length - 1].sig === sig) return; // nada mudou
+  const backup = { id: uid(), campaignId, createdAt: Date.now(), label, data: JSON.stringify(await exportCampaign(campaignId)), sig };
+  try {
+    await db.backups.add(backup);
+  } catch (err) {
+    if (!isQuotaError(err) || !list.length) throw err;
+    // sem espaço: abre lugar apagando os backups antigos desta campanha e tenta de novo
+    await db.backups.bulkDelete(list.map((b) => b.id));
+    await db.backups.add(backup);
+  }
+  await pruneBackups(campaignId);
+}
+
+/** Mantém os mais novos dentro do limite de quantidade e de espaço (o mais novo fica sempre). */
+async function pruneBackups(campaignId: Id) {
+  const all = (await db.backups.where('campaignId').equals(campaignId).sortBy('createdAt')).reverse();
+  let total = 0;
+  const drop = all.filter((b, i) => { total += b.data.length; return i > 0 && (i >= MAX_BACKUPS || total > MAX_BACKUP_CHARS); });
+  if (drop.length) await db.backups.bulkDelete(drop.map((b) => b.id));
 }
 
 /** Restaura como cópia, sem sobrescrever a campanha atual. */

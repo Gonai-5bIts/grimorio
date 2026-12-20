@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, X, Star, Trash2, Lock, Printer, Plus, Link2, Network, Eye, Pencil, ChevronRight, CalendarDays, EyeOff,
 } from 'lucide-react';
@@ -24,11 +24,24 @@ export function Drawer() {
   const d = useCampaign();
   const id = drawer[drawer.length - 1];
   const e = id ? d.byId.get(id) : undefined;
+  const ref = useRef<HTMLElement>(null);
+  const open = !!id;
+  // foco entra na ficha ao abrir e volta ao botão/cartão de origem ao fechar
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.activeElement as HTMLElement | null;
+    return () => { if (prev && document.contains(prev)) prev.focus(); };
+  }, [open]);
+  useEffect(() => {
+    if (!id) return;
+    const t = setTimeout(() => { if (ref.current && !ref.current.contains(document.activeElement)) ref.current.focus(); }, 0);
+    return () => clearTimeout(t);
+  }, [id]);
   if (!id) return null;
   return (
     <>
       <div className="drawer-scrim" onClick={closeDrawer} />
-      <aside className="drawer" aria-label="Ficha do elemento" key={id}>
+      <aside ref={ref} className="drawer" aria-label="Ficha do elemento" key={id} tabIndex={-1}>
         {e ? <EntitySheet e={e} canBack={drawer.length > 1} onBack={drawerBack} onClose={closeDrawer} />
           : <div className="pad"><Btn icon={<X size={16} />} onClick={closeDrawer} aria-label="Fechar" /><p className="muted">Este elemento foi excluído.</p></div>}
       </aside>

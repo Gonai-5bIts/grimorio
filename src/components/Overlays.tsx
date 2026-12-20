@@ -3,14 +3,40 @@ import { AlertTriangle, Check, Info, X } from 'lucide-react';
 import { useUI } from '../lib/store';
 import { Btn } from './ui';
 
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
+
+/** Mantém o Tab circulando dentro de `root` (janelas modais). */
+export function trapTab(e: KeyboardEvent, root: HTMLElement) {
+  const els = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
+  if (!els.length) return;
+  const first = els[0]; const last = els[els.length - 1];
+  const inside = root.contains(document.activeElement);
+  if (e.shiftKey && (document.activeElement === first || !inside)) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && (document.activeElement === last || !inside)) { e.preventDefault(); first.focus(); }
+}
+
 export function ConfirmDialog() {
   const req = useUI((s) => s.confirmReq);
   const ok = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (req) setTimeout(() => ok.current?.focus(), 0); }, [req]);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!req) return;
+    const prev = document.activeElement as HTMLElement | null;
+    setTimeout(() => ok.current?.focus(), 0);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); req.resolve(false); }
+      else if (e.key === 'Tab' && box.current) trapTab(e, box.current);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      if (prev && document.contains(prev)) prev.focus(); // devolve o foco a quem abriu
+    };
+  }, [req]);
   if (!req) return null;
   return (
-    <div className="modal-scrim" onMouseDown={() => req.resolve(false)} onKeyDown={(e) => e.key === 'Escape' && req.resolve(false)}>
-      <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="cf-t" aria-describedby="cf-m" onMouseDown={(e) => e.stopPropagation()}>
+    <div className="modal-scrim" onMouseDown={() => req.resolve(false)}>
+      <div ref={box} className="modal" role="alertdialog" aria-modal="true" aria-labelledby="cf-t" aria-describedby="cf-m" onMouseDown={(e) => e.stopPropagation()}>
         <h2 id="cf-t">{req.danger && <AlertTriangle size={18} />} {req.title}</h2>
         <p id="cf-m">{req.message}</p>
         <div className="modal-actions">

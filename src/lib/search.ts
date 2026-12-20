@@ -12,8 +12,41 @@ export interface Hit {
   matchedTag?: string;
 }
 
-function snippetOf(text: string, nq: string) {
-  const i = norm(text).indexOf(nq);
+/** Textos já normalizados de um elemento. Ficam guardados até o elemento mudar,
+ *  assim cada letra digitada na busca não renormaliza a campanha inteira. */
+export interface Normed {
+  u: number;
+  name: string;
+  tags: string[];
+  category: string;
+  bodies: { raw: string; n: string }[];
+  /** nome + descrição + texto + etiquetas (filtro da biblioteca) */
+  all: string;
+}
+const cache = new Map<string, Normed>();
+
+export function normed(e: Entity): Normed {
+  const c = cache.get(e.id);
+  if (c && c.u === e.updatedAt) return c;
+  const raws = [
+    e.summary, e.content, e.secret,
+    ...Object.entries(e.fields).filter(([k]) => !KINDS[e.kind].fields.find((f) => f.key === k)?.ref).map(([, v]) => v),
+    ...e.customFields.map((f) => `${f.label}: ${f.value}`),
+  ].filter(Boolean);
+  const n: Normed = {
+    u: e.updatedAt,
+    name: norm(e.name),
+    tags: e.tags.map(norm),
+    category: norm(e.category),
+    bodies: raws.map((raw) => ({ raw, n: norm(raw) })),
+    all: norm(`${e.name} ${e.summary} ${e.content} ${e.tags.join(' ')}`),
+  };
+  cache.set(e.id, n);
+  return n;
+}
+
+function snippetOf(text: string, ntext: string, nq: string) {
+  const i = ntext.indexOf(nq);
   if (i < 0) return '';
   const start = Math.max(0, i - 40);
   return (start ? '…' : '') + text.slice(start, i + nq.length + 70).replace(/\s+/g, ' ') + '…';
@@ -29,16 +62,16 @@ export function searchAll(q: string, entities: Entity[], sessions: Session[]): H
   if (!nq) return [];
   const hits: Hit[] = [];
   for (const e of entities) {
-    const tag = e.tags.find((t) => norm(t).includes(nq));
+    const x = normed(e);
+    const ti = x.tags.findIndex((t) => t.includes(nq));
+    const tag = ti >= 0 ? e.tags[ti] : undefined;
     if (tagOnly) { if (tag) hits.push({ type: 'entity', entity: e, score: 50, snippet: '', matchedTag: tag }); continue; }
-    const name = norm(e.name);
     let score = 0;
-    if (name === nq) score = 100; else if (name.startsWith(nq)) score = 80; else if (name.includes(nq)) score = 60;
+    if (x.name === nq) score = 100; else if (x.name.startsWith(nq)) score = 80; else if (x.name.includes(nq)) score = 60;
     if (tag) score = Math.max(score, 50);
-    if (norm(e.category).includes(nq)) score = Math.max(score, 30);
-    const bodies = [e.summary, e.content, e.secret, ...Object.entries(e.fields).filter(([k]) => !KINDS[e.kind].fields.find((f) => f.key === k)?.ref).map(([, v]) => v), ...e.customFields.map((f) => `${f.label}: ${f.value}`)];
+    if (x.category.includes(nq)) score = Math.max(score, 30);
     let snippet = '';
-    for (const b of bodies) { if (b && norm(b).includes(nq)) { snippet = snippetOf(b, nq); score = Math.max(score, 20); break; } }
+    for (const b of x.bodies) { if (b.n.includes(nq)) { snippet = snippetOf(b.raw, b.n, nq); score = Math.max(score, 20); break; } }
     if (score) hits.push({ type: 'entity', entity: e, score: score + (e.favorite ? 5 : 0), snippet, matchedTag: tag });
   }
   if (!tagOnly) {
@@ -47,7 +80,9 @@ export function searchAll(q: string, entities: Entity[], sessions: Session[]): H
       let score = t.includes(nq) ? 60 : 0;
       let snippet = '';
       for (const b of [s.summary, s.prep, s.notes, s.highlights, ...s.items.map((i) => i.text)]) {
-        if (b && norm(b).includes(nq)) { snippet = snippetOf(b, nq); score = Math.max(score, 20); break; }
+        if (!b) continue;
+        const nb = norm(b);
+        if (nb.includes(nq)) { snippet = snippetOf(b, nb, nq); score = Math.max(score, 20); break; }
       }
       if (score) hits.push({ type: 'session', session: s, score, snippet });
     }

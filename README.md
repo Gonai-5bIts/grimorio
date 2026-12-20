@@ -28,7 +28,8 @@ npm test         # testes da camada de dados
 - **Imprimir / PDF** da ficha pelo botão de impressora.
 - **Lembrete de exportação** quando a campanha mudou e a última cópia tem mais de 7 dias.
 - **Busca global** (Ctrl+K) por nome, texto, campos e `#tag`, com filtros por tipo e favoritos.
-- **Dados**: IndexedDB com salvamento automático, backups internos (a cada 10 min, ao sair da campanha e antes de exclusões; últimos 10), exportação/importação JSON de uma ou todas as campanhas. Importar sempre cria uma cópia nova com IDs novos.
+- **Dados**: IndexedDB com salvamento automático, backups internos (a cada 10 min, ao sair da campanha e antes de exclusões; últimos 10, até 40 MB por campanha), exportação/importação JSON de uma ou todas as campanhas. Importar sempre cria uma cópia nova com IDs novos e confere cada campo do arquivo.
+- **Instalável e offline**: o site publicado vira app (menu do navegador › Instalar) e abre sem internet. Falta de espaço no navegador gera aviso claro em vez de falhar calado.
 
 ## Arquitetura
 
@@ -46,5 +47,6 @@ As telas leem o banco com consultas reativas (`useLiveQuery`): editar algo em um
 - Todos os tipos de elemento ficam numa tabela só (`entities`, com `kind`); anotações se ligam a elementos por relacionamento ("sobre").
 - Tags são texto livre por elemento.
 - Os dados ficam só neste navegador. Limpar os dados do site apaga tudo: exporte o JSON com frequência.
-- Imagens são reduzidas (até 640 px, WebP) e guardadas dentro da campanha.
+- Imagens são reduzidas (até 640 px, WebP) e guardadas numa tabela própria (`images`), para que editar um texto não releia todas as imagens. No arquivo exportado elas continuam dentro de cada elemento. A importação só aceita imagens embutidas (`data:image/…`), nunca links externos.
+- Banco com migrações versionadas (`src/db/db.ts`); o service worker é gerado no build com a lista exata dos arquivos (`pwa/sw-template.js`).
 - Nós ainda não posicionados no mapa recebem posição automática por tipo até serem movidos.

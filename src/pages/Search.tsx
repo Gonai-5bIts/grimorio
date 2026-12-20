@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { Search as SearchIcon, Star, CalendarDays, Hash } from 'lucide-react';
 import { useCampaign } from '../lib/campaign';
 import { useRoute, go, href } from '../lib/router';
@@ -15,7 +15,8 @@ export function SearchPage() {
   const [types, setTypes] = useState<string[]>([]);
   const [favOnly, setFavOnly] = useState(false);
 
-  const hits = useMemo(() => searchAll(q, d.entities, d.sessions), [q, d.entities, d.sessions]);
+  const dq = useDeferredValue(q);
+  const hits = useMemo(() => searchAll(dq, d.entities, d.sessions), [dq, d.entities, d.sessions]);
   const shown = hits.filter((h) => {
     const t = h.type === 'session' ? 'session' : h.entity!.kind;
     if (types.length && !types.includes(t)) return false;

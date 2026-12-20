@@ -27,8 +27,9 @@ export const updateCampaign = (id: Id, patch: Partial<Campaign>) =>
 
 export const deleteCampaign = (id: Id) => withoutHistory(() => deleteCampaignRaw(id));
 async function deleteCampaignRaw(id: Id) {
-  await db.transaction('rw', [db.campaigns, db.entities, db.relationships, db.sessions, db.backups], async () => {
+  await db.transaction('rw', [db.campaigns, db.entities, db.images, db.relationships, db.sessions, db.backups], async () => {
     await db.entities.where('campaignId').equals(id).delete();
+    await db.images.where('campaignId').equals(id).delete();
     await db.relationships.where('campaignId').equals(id).delete();
     await db.sessions.where('campaignId').equals(id).delete();
     await db.backups.where('campaignId').equals(id).delete();
@@ -49,7 +50,8 @@ export function blankEntity(campaignId: Id, kind: EntityKind, patch: Partial<Ent
 export async function createEntity(campaignId: Id, kind: EntityKind, patch: Partial<Entity> = {}) {
   const e = blankEntity(campaignId, kind, patch);
   if (!e.name.trim()) e.name = `${KINDS[kind].label} sem nome`;
-  await db.entities.add(e);
+  await db.entities.add({ ...e, image: '' });
+  if (e.image) await writeImage(e, e.image);
   await touchCampaign(campaignId);
   return e;
 }
@@ -61,8 +63,16 @@ export async function updateEntity(id: Id, patch: Partial<Entity>) {
   if (patch.parentId && (await isDescendant(patch.parentId, id))) {
     throw new Error('Um local não pode ficar dentro de si mesmo ou de um sublocal seu.');
   }
-  await db.entities.update(id, { ...patch, updatedAt: now() });
+  const { image, ...rest } = patch;
+  if (image !== undefined) await writeImage(e, image);
+  await db.entities.update(id, { ...rest, updatedAt: now() });
   await touchCampaign(e.campaignId);
+}
+
+/** Imagens ficam em tabela própria (ver db.ts, versão 2). */
+async function writeImage(e: Pick<Entity, 'id' | 'campaignId'>, data: string) {
+  if (data) await db.images.put({ id: e.id, campaignId: e.campaignId, data, updatedAt: now() });
+  else await db.images.delete(e.id);
 }
 
 /** posição no mapa: não conta como "modificação" na atividade recente */
@@ -84,7 +94,8 @@ async function isDescendant(candidate: Id, ancestor: Id): Promise<boolean> {
 export async function deleteEntity(id: Id) {
   const e = await db.entities.get(id);
   if (!e) return;
-  await db.transaction('rw', [db.entities, db.relationships, db.sessions, db.campaigns], async () => {
+  await db.transaction('rw', [db.entities, db.images, db.relationships, db.sessions, db.campaigns], async () => {
+    await db.images.delete(id);
     await db.relationships.where('sourceId').equals(id).delete();
     await db.relationships.where('targetId').equals(id).delete();
     const all = await db.entities.where('campaignId').equals(e.campaignId).toArray();

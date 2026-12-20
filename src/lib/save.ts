@@ -1,5 +1,19 @@
 import { useUI } from './store';
 
+/** O navegador recusou gravar por falta de espaço (o Dexie às vezes embrulha o erro). */
+export function isQuotaError(err: unknown): boolean {
+  const e = err as { name?: string; message?: string; inner?: { name?: string } } | null;
+  return !!e && (e.name === 'QuotaExceededError' || e.inner?.name === 'QuotaExceededError' || /quota/i.test(e.message ?? ''));
+}
+
+/** Mensagem em português para mostrar ao usuário. */
+export function errorMessage(err: unknown, fallback = 'Falha ao salvar.'): string {
+  if (isQuotaError(err)) {
+    return 'O espaço do navegador para este site acabou e a última alteração não foi salva. Exporte a campanha (Configurações) e remova imagens grandes ou campanhas antigas.';
+  }
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
 // Toda gravação passa por aqui: mostra "Salvando…/Salvo" e trata erros.
 let inflight = 0;
 export async function save<T>(fn: () => Promise<T>): Promise<T | undefined> {
@@ -8,11 +22,12 @@ export async function save<T>(fn: () => Promise<T>): Promise<T | undefined> {
   ui.setSaveState('saving');
   try {
     const r = await fn();
+    if (useUI.getState().saveState === 'error') useUI.getState().setSaveState('saving'); // gravou de novo: sai do erro
     return r;
   } catch (err) {
     console.error(err);
     useUI.getState().setSaveState('error');
-    useUI.getState().toast(err instanceof Error ? err.message : 'Falha ao salvar.', 'error');
+    useUI.getState().toast(errorMessage(err), 'error');
     return undefined;
   } finally {
     inflight--;
@@ -39,8 +54,11 @@ export function flushPending() {
 
 export const hasPending = () => pending.size > 0 || inflight > 0;
 
-window.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushPending(); });
-window.addEventListener('pagehide', flushPending);
-window.addEventListener('beforeunload', (e) => {
-  if (hasPending()) { flushPending(); e.preventDefault(); }
-});
+if (typeof window !== 'undefined') { // (testes rodam sem navegador)
+  window.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushPending(); });
+  window.addEventListener('pagehide', flushPending);
+  window.addEventListener('beforeunload', (e) => {
+    // também avisa se a última gravação falhou: fechar agora perderia a alteração
+    if (hasPending() || useUI.getState().saveState === 'error') { flushPending(); e.preventDefault(); }
+  });
+}

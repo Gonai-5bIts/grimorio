@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { Swords, Check, Clock, PauseCircle, Plus, X, Send, Flag, Search as SearchIcon, Lock } from 'lucide-react';
 import type { ItemStatus, Session } from '../db/types';
 import { useCampaign } from '../lib/campaign';
@@ -52,7 +52,8 @@ function Table({ s }: { s: Session }) {
   const [q, setQ] = useState('');
   const [secrets, setSecrets] = useState(false);
   const scene = s.linkedIds.map((id) => d.byId.get(id)).filter((e): e is NonNullable<typeof e> => !!e);
-  const hits = useMemo(() => searchAll(q, d.entities, []).slice(0, 8), [q, d.entities]);
+  const dq = useDeferredValue(q);
+  const hits = useMemo(() => searchAll(dq, d.entities, []).slice(0, 8), [dq, d.entities]);
   const logLines = s.notes.split('\n').filter((l) => l.trim());
 
   const addLog = () => {

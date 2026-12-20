@@ -11,23 +11,37 @@ export interface CampaignData {
   relationships: Relationship[];
   sessions: Session[];
   relType: (id: Id | null) => RelationType | undefined;
+  /** conexões de cada elemento, calculadas uma vez por mudança nos dados */
+  conns: Map<Id, Connection[]>;
 }
 
 const Ctx = createContext<CampaignData | null>(null);
 
 /** Carrega a campanha inteira com consultas reativas: qualquer gravação no banco
- *  atualiza todas as telas (fichas, listas, mapa) automaticamente. */
+ *  atualiza todas as telas (fichas, listas, mapa) automaticamente.
+ *  As imagens vêm de uma consulta separada, que só roda quando uma imagem muda. */
 export function CampaignProvider({ id, children, notFound }: { id: Id; children: ReactNode; notFound: ReactNode }) {
   const campaign = useLiveQuery(() => db.campaigns.get(id), [id], null as Campaign | null | undefined);
-  const entities = useLiveQuery(() => db.entities.where('campaignId').equals(id).toArray(), [id]);
+  const raw = useLiveQuery(() => db.entities.where('campaignId').equals(id).toArray(), [id]);
+  const images = useLiveQuery(async () => {
+    const m = new Map<Id, string>();
+    (await db.images.where('campaignId').equals(id).toArray()).forEach((i) => m.set(i.id, i.data));
+    return m;
+  }, [id]);
   const relationships = useLiveQuery(() => db.relationships.where('campaignId').equals(id).toArray(), [id]);
   const sessions = useLiveQuery(() => db.sessions.where('campaignId').equals(id).sortBy('number'), [id]);
+
+  const entities = useMemo(
+    () => (raw && images ? raw.map((e) => (images.has(e.id) ? { ...e, image: images.get(e.id)! } : e)) : undefined),
+    [raw, images],
+  );
 
   const value = useMemo<CampaignData | null>(() => {
     if (!campaign || !entities || !relationships || !sessions) return null;
     const byId = new Map(entities.map((e) => [e.id, e]));
     const types = new Map(campaign.relationTypes.map((t) => [t.id, t]));
-    return { campaign, entities, byId, relationships, sessions, relType: (tid) => (tid ? types.get(tid) : undefined) };
+    const relType = (tid: Id | null) => (tid ? types.get(tid) : undefined);
+    return { campaign, entities, byId, relationships, sessions, relType, conns: buildConnections(entities, byId, relationships, relType) };
   }, [campaign, entities, relationships, sessions]);
 
   if (campaign === undefined) return <>{notFound}</>;
@@ -54,35 +68,44 @@ export interface Connection {
 /** Todas as conexões de um elemento: relacionamentos, campos de referência
  *  (ex.: localização atual) e hierarquia. Uma única fonte para ficha e mapa. */
 export function connectionsOf(id: Id, d: CampaignData): Connection[] {
-  const out: Connection[] = [];
-  const self = d.byId.get(id);
-  if (!self) return out;
-  for (const r of d.relationships) {
-    if (r.sourceId !== id && r.targetId !== id) continue;
-    const outgoing = r.sourceId === id;
-    const other = d.byId.get(outgoing ? r.targetId : r.sourceId);
-    if (!other) continue;
-    const t = d.relType(r.typeId);
-    out.push({ key: r.id, other, label: r.label || t?.label || 'relacionado a', color: t?.color ?? '#a8a296', outgoing, source: 'rel', relId: r.id });
+  return d.conns.get(id) ?? [];
+}
+
+/** Índice de conexões de todos os elementos numa passada só (antes era uma
+ *  varredura completa por elemento: quadrático em campanhas grandes). */
+function buildConnections(
+  entities: Entity[], byId: Map<Id, Entity>, relationships: Relationship[], relType: CampaignData['relType'],
+): Map<Id, Connection[]> {
+  const out = new Map<Id, Connection[]>();
+  const push = (id: Id, c: Connection) => { let l = out.get(id); if (!l) out.set(id, l = []); l.push(c); };
+  for (const r of relationships) {
+    const s = byId.get(r.sourceId); const t = byId.get(r.targetId);
+    if (!s || !t) continue;
+    const rt = relType(r.typeId);
+    const label = r.label || rt?.label || 'relacionado a';
+    const color = rt?.color ?? '#a8a296';
+    push(s.id, { key: r.id, other: t, label, color, outgoing: true, source: 'rel', relId: r.id });
+    if (s.id !== t.id) push(t.id, { key: r.id, other: s, label, color, outgoing: false, source: 'rel', relId: r.id });
   }
   // referências por campo, nos dois sentidos
-  for (const e of d.entities) {
+  for (const e of entities) {
     for (const f of KINDS[e.kind].fields) {
       if (!f.ref) continue;
       const target = e.fields[f.key];
-      if (!target) continue;
-      if (e.id === id && d.byId.has(target)) {
-        out.push({ key: `${e.id}:${f.key}`, other: d.byId.get(target)!, label: f.label.toLowerCase(), color: KINDS[f.ref].color, outgoing: true, source: 'ref' });
-      } else if (target === id) {
-        out.push({ key: `${e.id}:${f.key}`, other: e, label: f.label.toLowerCase(), color: KINDS[e.kind].color, outgoing: false, source: 'ref' });
-      }
+      const other = target ? byId.get(target) : undefined;
+      if (!other) continue;
+      const key = `${e.id}:${f.key}`;
+      push(e.id, { key, other, label: f.label.toLowerCase(), color: KINDS[f.ref].color, outgoing: true, source: 'ref' });
+      if (other.id !== e.id) push(other.id, { key, other: e, label: f.label.toLowerCase(), color: KINDS[e.kind].color, outgoing: false, source: 'ref' });
     }
   }
-  if (self.parentId && d.byId.has(self.parentId)) {
-    out.push({ key: `parent:${id}`, other: d.byId.get(self.parentId)!, label: 'fica em', color: KINDS[self.kind].color, outgoing: true, source: 'parent' });
+  for (const e of entities) {
+    const p = e.parentId ? byId.get(e.parentId) : undefined;
+    if (p) push(e.id, { key: `parent:${e.id}`, other: p, label: 'fica em', color: KINDS[e.kind].color, outgoing: true, source: 'parent' });
   }
-  for (const c of d.entities) {
-    if (c.parentId === id) out.push({ key: `parent:${c.id}`, other: c, label: 'contém', color: KINDS[c.kind].color, outgoing: true, source: 'child' });
+  for (const c of entities) {
+    const p = c.parentId ? byId.get(c.parentId) : undefined;
+    if (p) push(p.id, { key: `parent:${c.id}`, other: c, label: 'contém', color: KINDS[c.kind].color, outgoing: true, source: 'child' });
   }
   return out;
 }

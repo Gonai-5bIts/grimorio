@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { LayoutGrid, List, Plus, Star, FolderTree, ChevronRight, Search } from 'lucide-react';
 import type { Entity, EntityKind } from '../db/types';
 import { useCampaign, connectionsOf } from '../lib/campaign';
@@ -6,7 +6,7 @@ import { KINDS } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { save } from '../lib/save';
 import { createEntity } from '../db/repo';
-import { norm } from '../lib/search';
+import { norm, normed } from '../lib/search';
 import { Avatar, Btn, Empty, KindIcon, relTime } from '../components/ui';
 
 type View = 'cards' | 'list' | 'tree';
@@ -26,13 +26,15 @@ export function EntityLibrary({ kind }: { kind: EntityKind }) {
   const all = d.entities.filter((e) => e.kind === kind);
   const cats = [...new Set(all.map((e) => e.category).filter(Boolean))].sort();
   const tags = [...new Set(all.flatMap((e) => e.tags))].sort();
+  const dq = useDeferredValue(q); // digitar continua fluido mesmo com milhares de itens
   const items = useMemo(() => {
-    const nq = norm(q);
+    const nq = norm(dq);
     return all
       .filter((e) => (!cat || e.category === cat) && (!tag || e.tags.includes(tag)) && (!fav || e.favorite))
-      .filter((e) => !nq || norm(`${e.name} ${e.summary} ${e.content} ${e.tags.join(' ')}`).includes(nq))
+      .filter((e) => !nq || normed(e).all.includes(nq))
       .sort(sort === 'name' ? (a, b) => a.name.localeCompare(b.name, 'pt-BR') : (a, b) => b.updatedAt - a.updatedAt);
-  }, [all, q, cat, tag, fav, sort]);
+  }, [all, dq, cat, tag, fav, sort]);
+  const { shown, more } = useIncremental(items, `${kind}|${dq}|${cat}|${tag}|${fav}|${sort}|${view}`);
 
   const create = async () => {
     const e = await save(() => createEntity(d.campaign.id, kind, cat ? { category: cat } : {}));
@@ -89,7 +91,7 @@ export function EntityLibrary({ kind }: { kind: EntityKind }) {
           <table className="table">
             <thead><tr><th>Nome</th><th>Categoria</th><th className="hide-sm">Etiquetas</th><th className="num">Conexões</th><th className="hide-sm">Editado</th></tr></thead>
             <tbody>
-              {items.map((e) => (
+              {shown.map((e) => (
                 <tr key={e.id} onClick={() => openEntity(e.id, true)} tabIndex={0} onKeyDown={(ev) => ev.key === 'Enter' && openEntity(e.id, true)}>
                   <td><span className="row gap-sm"><Avatar e={e} size={26} /><strong>{e.name}</strong>{e.favorite && <Star size={12} className="fav-mark" fill="currentColor" />}</span></td>
                   <td>{e.category}</td>
@@ -100,10 +102,11 @@ export function EntityLibrary({ kind }: { kind: EntityKind }) {
               ))}
             </tbody>
           </table>
+          {more}
         </div>
       ) : (
         <ul className={`card-grid ${kind === 'note' ? 'notes' : ''}`}>
-          {items.map((e) => (
+          {shown.map((e) => (
             <li key={e.id}>
               <button type="button" className="entity-card" onClick={() => openEntity(e.id, true)}>
                 {kind !== 'note' && <div className="entity-card-img">{e.image ? <img src={e.image} alt="" loading="lazy" /> : <KindIcon kind={kind} size={30} />}</div>}
@@ -122,8 +125,29 @@ export function EntityLibrary({ kind }: { kind: EntityKind }) {
           ))}
         </ul>
       )}
+      {view !== 'list' && !(view === 'tree' && def.hierarchical) && more}
     </div>
   );
+}
+
+const PAGE = 120;
+/** Desenha a lista em partes: mais itens entram quando o fim chega perto da tela. */
+function useIncremental<T>(items: T[], resetKey: string) {
+  const [limit, setLimit] = useState(PAGE);
+  const sentinel = useRef<HTMLDivElement | null>(null);
+  useEffect(() => { setLimit(PAGE); }, [resetKey]);
+  const hasMore = items.length > limit;
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || !hasMore) return;
+    const io = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) setLimit((l) => l + PAGE); }, { rootMargin: '600px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMore, limit]);
+  const more = hasMore
+    ? <div className="load-more muted small" ref={(el) => { sentinel.current = el; }} aria-hidden>Carregando mais…</div>
+    : null;
+  return { shown: items.slice(0, limit), more };
 }
 
 function Tree({ items, onOpen }: { items: Entity[]; onOpen: (id: string, replace?: boolean) => void }) {

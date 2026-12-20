@@ -4,6 +4,7 @@ import { useRoute } from './lib/router';
 import { useUI } from './lib/store';
 import { kindBySection } from './lib/kinds';
 import { createBackup } from './db/io';
+import { errorMessage } from './lib/save';
 import { Shell } from './components/Shell';
 import { Drawer } from './components/EntitySheet';
 import { ConfirmDialog, Toasts } from './components/Overlays';
@@ -69,10 +70,19 @@ function AutoBackup() {
   useEffect(() => {
     const id = campaign.id;
     localStorage.setItem('grimorio:last', id);
-    const t = setInterval(() => createBackup(id).catch(console.error), 10 * 60 * 1000);
-    return () => { clearInterval(t); createBackup(id).catch(console.error); };
+    const run = () => createBackup(id).catch(backupFailed);
+    const t = setInterval(run, 10 * 60 * 1000);
+    return () => { clearInterval(t); run(); };
   }, [campaign.id]);
   return null;
+}
+
+let warnedBackup = false;
+function backupFailed(err: unknown) {
+  console.error(err);
+  if (warnedBackup) return; // avisa uma vez por visita, sem encher a tela
+  warnedBackup = true;
+  useUI.getState().toast(`Backup automático falhou: ${errorMessage(err, 'erro desconhecido.')}`, 'error');
 }
 
 function NotFound() {

@@ -594,3 +594,7 @@ details.panel > summary h2 { display: inline; }
   .drawer .input { border: 0 !important; padding-left: 0 !important; resize: none; }
   .drawer img { max-width: 240px; }
 }
+
+/* listas longas: o resto entra ao rolar */
+.load-more { text-align: center; padding: 16px; }
+.drawer:focus { outline: none; }

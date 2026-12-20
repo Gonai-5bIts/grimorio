@@ -43,7 +43,7 @@ export interface Entity {
   kind: EntityKind;
   name: string;
   category: string; // NPC, Cidade, Pista... depende do tipo
-  image: string; // data URL ou URL externa
+  image: string; // data URL. No banco fica vazio: a imagem mora na tabela images (ver campaign.tsx)
   summary: string; // descrição curta (aparece no cartão e no nó)
   fields: Record<string, string>; // campos padrão do tipo (ver kinds.ts)
   content: string; // texto longo (anotações) em markdown simples
@@ -100,6 +100,15 @@ export interface Backup {
   createdAt: number;
   label: string;
   data: string; // JSON de CampaignExport
+  sig?: string; // assinatura barata do conteúdo (evita backup repetido)
+}
+
+/** Imagem de um elemento, guardada à parte (id = id do elemento). */
+export interface EntityImage {
+  id: Id;
+  campaignId: Id;
+  data: string; // data URL (webp reduzido)
+  updatedAt: number;
 }
 
 export interface CampaignExport {

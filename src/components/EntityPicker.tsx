@@ -4,7 +4,7 @@ import type { Entity, EntityKind, Id } from '../db/types';
 import { useCampaign } from '../lib/campaign';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
 import { Avatar } from './ui';
-import { norm } from '../lib/search';
+import { norm, normed } from '../lib/search';
 
 /** Busca e escolhe um elemento da campanha. */
 export function EntityPicker({
@@ -18,7 +18,7 @@ export function EntityPicker({
     const nq = norm(q);
     return entities
       .filter((e) => !exclude.includes(e.id) && (!kinds || kinds.includes(e.kind)) && (!kind || e.kind === kind))
-      .filter((e) => !nq || norm(e.name).includes(nq) || e.tags.some((t) => norm(t).includes(nq)))
+      .filter((e) => { if (!nq) return true; const x = normed(e); return x.name.includes(nq) || x.tags.some((t) => t.includes(nq)); })
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .slice(0, 8);
   }, [entities, q, kind, exclude, kinds]);

@@ -154,7 +154,10 @@ function ExportReminder() {
   const exported = lastExported(campaign.id);
   const lastChange = Math.max(campaign.updatedAt, ...entities.map((e) => e.updatedAt), ...sessions.map((s) => s.updatedAt));
   const base = exported || campaign.createdAt;
-  const due = Date.now() - base > (exported ? 7 : 3) * DAY && lastChange > exported && entities.length > 0 && Date.now() > snooze;
+  // se o navegador não garantiu guardar os dados, o lembrete vem antes
+  const fragile = localStorage.getItem('grimorio:persistente') === '0';
+  const limit = (exported ? 7 : 3) * (fragile ? 0.5 : 1) * DAY;
+  const due = Date.now() - base > limit && lastChange > exported && entities.length > 0 && Date.now() > snooze;
   if (!due) return null;
   const days = Math.floor((Date.now() - base) / DAY);
   return (
