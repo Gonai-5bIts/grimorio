@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { CampaignProvider, useCampaign } from './lib/campaign';
 import { useRoute } from './lib/router';
 import { useUI } from './lib/store';
@@ -11,9 +11,11 @@ import { CampaignsPage } from './pages/Campaigns';
 import { Overview } from './pages/Overview';
 import { EntityLibrary } from './pages/EntityLibrary';
 import { SessionsPage } from './pages/Sessions';
-import { MindMap } from './pages/MindMap';
 import { SearchPage } from './pages/Search';
 import { SettingsPage } from './pages/Settings';
+
+// o mapa (React Flow) é a parte mais pesada: só baixa quando for aberto
+const MindMap = lazy(() => import('./pages/MindMap').then((m) => ({ default: m.MindMap })));
 
 export default function App() {
   const route = useRoute();
@@ -48,7 +50,7 @@ function Page() {
   const kind = kindBySection(section);
   if (kind) return <EntityLibrary kind={kind} key={kind} />;
   switch (section) {
-    case 'mapa': return <MindMap />;
+    case 'mapa': return <Suspense fallback={<p className="muted map-loading">Abrindo o mapa…</p>}><MindMap /></Suspense>;
     case 'sessoes': return <SessionsPage />;
     case 'busca': return <SearchPage />;
     case 'config': return <SettingsPage />;

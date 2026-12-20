@@ -527,3 +527,4 @@ select.input { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+.map-loading { padding: 32px; }

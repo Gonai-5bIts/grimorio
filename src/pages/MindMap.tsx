@@ -36,13 +36,32 @@ export function MindMap() {
 
 const NODE_W = 188;
 
-/** Posição inicial para elementos que ainda não foram posicionados: colunas por tipo. */
-function autoPos(e: Entity, idxInKind: number, kinds: EntityKind[]) {
+/** Posição em colunas por tipo, a partir de uma origem. */
+function autoPos(e: Entity, idxInKind: number, kinds: EntityKind[], origin = { x: 0, y: 0 }) {
   const col = Math.max(0, kinds.indexOf(e.kind));
-  return { x: col * (NODE_W + 80), y: idxInKind * 92 };
+  return { x: origin.x + col * (NODE_W + 80), y: origin.y + idxInKind * 92 };
 }
 /** só os tipos presentes viram colunas (sem buracos) */
 const presentKinds = (list: Entity[]) => KIND_ORDER.filter((k) => list.some((e) => e.kind === k));
+
+/** Lugar para os elementos sem posição: em colunas, abaixo do que já foi posicionado,
+ *  para não cair em cima de nada. */
+function placeNew(all: Entity[]): Map<Id, { x: number; y: number }> {
+  const fresh = all.filter((e) => !e.pos);
+  const out = new Map<Id, { x: number; y: number }>();
+  if (!fresh.length) return out;
+  const placed = all.filter((e) => e.pos);
+  const origin = placed.length
+    ? { x: Math.min(...placed.map((e) => e.pos!.x)), y: Math.max(...placed.map((e) => e.pos!.y)) + 140 }
+    : { x: 0, y: 0 };
+  const kinds = presentKinds(fresh);
+  const counters: Record<string, number> = {};
+  for (const e of fresh) {
+    const i = counters[e.kind] = (counters[e.kind] ?? -1) + 1;
+    out.set(e.id, autoPos(e, i, kinds, origin));
+  }
+  return out;
+}
 const FIT = { padding: '56px' as const, maxZoom: 1.1 };
 
 function MapInner() {
@@ -73,15 +92,22 @@ function MapInner() {
   const nq = norm(q.trim());
 
   // ---- nós vindos do banco ----
-  const dbNodes = useMemo<ENode[]>(() => {
-    const counters: Record<string, number> = {};
-    const kinds = presentKinds(visible.filter((e) => !e.pos));
-    return visible.map((e) => {
-      const i = e.pos ? 0 : (counters[e.kind] = (counters[e.kind] ?? -1) + 1);
-      const hl = !!nq && norm(e.name).includes(nq);
-      return { id: e.id, type: 'entity', position: e.pos ?? autoPos(e, i, kinds), data: { e, dim: !!nq && !hl, hl } };
-    });
-  }, [visible, nq]);
+  // elementos ainda sem posição ganham uma e ela é salva na hora,
+  // assim o mapa não se rearruma quando surgem elementos novos
+  const fresh = useMemo(() => placeNew(visible), [visible]);
+  const persisting = useRef(new Set<Id>());
+  useEffect(() => {
+    const todo = [...fresh].filter(([id]) => !persisting.current.has(id));
+    if (!todo.length) return;
+    todo.forEach(([id]) => persisting.current.add(id));
+    Promise.all(todo.map(([id, p]) => setPosition(id, { x: Math.round(p.x), y: Math.round(p.y) })))
+      .catch(() => todo.forEach(([id]) => persisting.current.delete(id)));
+  }, [fresh]);
+
+  const dbNodes = useMemo<ENode[]>(() => visible.map((e) => {
+    const hl = !!nq && norm(e.name).includes(nq);
+    return { id: e.id, type: 'entity', position: e.pos ?? fresh.get(e.id)!, data: { e, dim: !!nq && !hl, hl } };
+  }), [visible, fresh, nq]);
 
   // estado local para arraste suave; ressincroniza quando o banco muda
   const [nodes, setNodes] = useState<ENode[]>(dbNodes);

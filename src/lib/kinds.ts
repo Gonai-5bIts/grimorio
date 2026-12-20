@@ -19,6 +19,8 @@ export interface KindDef {
   icon: LucideIcon;
   color: string; // cor do tipo (nó, chip, borda)
   categories: string[];
+  /** categoria de um elemento novo; sem isto, a primeira da lista */
+  defaultCategory?: string;
   fields: FieldDef[];
   hasContent?: boolean; // texto longo
   hierarchical?: boolean;
@@ -43,6 +45,7 @@ export const KINDS: Record<EntityKind, KindDef> = {
   location: {
     kind: 'location', label: 'Local', plural: 'Locais', section: 'locais',
     icon: MapPin, color: '#6fb38a', hierarchical: true,
+    defaultCategory: '',
     categories: ['Reino', 'Região', 'Cidade', 'Vila', 'Distrito', 'Floresta', 'Masmorra', 'Construção', 'Sala', 'Estabelecimento', 'Outro'],
     fields: [
       { key: 'history', label: 'História', multiline: true },
@@ -72,6 +75,7 @@ export const KINDS: Record<EntityKind, KindDef> = {
   item: {
     kind: 'item', label: 'Objeto', plural: 'Objetos', section: 'objetos',
     icon: Gem, color: '#b48ad0',
+    defaultCategory: '',
     categories: ['Arma', 'Artefato', 'Documento', 'Chave', 'Tesouro', 'Outro'],
     fields: [
       { key: 'ownerId', label: 'Portador', ref: 'character' },

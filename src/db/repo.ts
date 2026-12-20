@@ -37,7 +37,7 @@ export async function deleteCampaign(id: Id) {
 // ---------- Entidades ----------
 export function blankEntity(campaignId: Id, kind: EntityKind, patch: Partial<Entity> = {}): Entity {
   return {
-    id: uid(), campaignId, kind, name: '', category: KINDS[kind].categories[0] ?? '',
+    id: uid(), campaignId, kind, name: '', category: KINDS[kind].defaultCategory ?? KINDS[kind].categories[0] ?? '',
     image: '', summary: '', fields: {}, content: '', secret: '', customFields: [], tags: [],
     favorite: false, parentId: null, pos: null, createdAt: now(), updatedAt: now(),
     ...patch,
