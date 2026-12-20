@@ -1,5 +1,7 @@
 # Grimório
 
+**Testar online:** https://gonai-5bits.github.io/grimorio/
+
 Gerenciador de campanhas de RPG para mestres, independente de sistema. Roda inteiro no navegador, sem servidor nem login.
 
 ## Rodar
