@@ -1,0 +1,80 @@
+import { useEffect } from 'react';
+import { CampaignProvider, useCampaign } from './lib/campaign';
+import { useRoute } from './lib/router';
+import { useUI } from './lib/store';
+import { kindBySection } from './lib/kinds';
+import { createBackup } from './db/io';
+import { Shell } from './components/Shell';
+import { Drawer } from './components/EntitySheet';
+import { ConfirmDialog, Toasts } from './components/Overlays';
+import { CampaignsPage } from './pages/Campaigns';
+import { Overview } from './pages/Overview';
+import { EntityLibrary } from './pages/EntityLibrary';
+import { SessionsPage } from './pages/Sessions';
+import { MindMap } from './pages/MindMap';
+import { SearchPage } from './pages/Search';
+import { SettingsPage } from './pages/Settings';
+
+export default function App() {
+  const route = useRoute();
+  const closeDrawer = useUI((s) => s.closeDrawer);
+  useEffect(() => { closeDrawer(); }, [route.campaignId, closeDrawer]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !useUI.getState().confirmReq && useUI.getState().drawer.length) useUI.getState().closeDrawer();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  return (
+    <>
+      {route.campaignId
+        ? (
+          <CampaignProvider id={route.campaignId} notFound={<NotFound />}>
+            <AutoBackup />
+            <Shell><Page /></Shell>
+            <Drawer />
+          </CampaignProvider>
+        )
+        : <CampaignsPage />}
+      <ConfirmDialog />
+      <Toasts />
+    </>
+  );
+}
+
+function Page() {
+  const { section } = useRoute();
+  const kind = kindBySection(section);
+  if (kind) return <EntityLibrary kind={kind} key={kind} />;
+  switch (section) {
+    case 'mapa': return <MindMap />;
+    case 'sessoes': return <SessionsPage />;
+    case 'busca': return <SearchPage />;
+    case 'config': return <SettingsPage />;
+    default: return <Overview />;
+  }
+}
+
+/** Backup automático a cada 10 min com a campanha aberta e ao sair dela.
+ *  createBackup ignora quando nada mudou desde o último. */
+function AutoBackup() {
+  const { campaign } = useCampaign();
+  useEffect(() => {
+    const id = campaign.id;
+    localStorage.setItem('grimorio:last', id);
+    const t = setInterval(() => createBackup(id).catch(console.error), 10 * 60 * 1000);
+    return () => { clearInterval(t); createBackup(id).catch(console.error); };
+  }, [campaign.id]);
+  return null;
+}
+
+function NotFound() {
+  return (
+    <div className="center-page">
+      <h2>Campanha não encontrada</h2>
+      <p className="muted">Ela pode ter sido excluída ou o link está errado.</p>
+      <a className="btn btn-primary btn-md" href="#/">Ver campanhas</a>
+    </div>
+  );
+}

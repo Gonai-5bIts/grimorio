@@ -1,0 +1,53 @@
+import { create } from 'zustand';
+import type { Id } from '../db/types';
+
+export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
+
+interface Toast { id: number; text: string; tone: 'ok' | 'error' | 'info'; action?: { label: string; run: () => void } }
+interface ConfirmReq { title: string; message: string; confirmLabel: string; danger: boolean; resolve: (ok: boolean) => void }
+
+interface UI {
+  /** pilha do painel lateral: permite navegar de um elemento a outro e voltar */
+  drawer: Id[];
+  openEntity: (id: Id, replace?: boolean) => void;
+  drawerBack: () => void;
+  closeDrawer: () => void;
+  saveState: SaveState;
+  setSaveState: (s: SaveState) => void;
+  toasts: Toast[];
+  toast: (text: string, tone?: Toast['tone'], action?: Toast['action']) => void;
+  dismissToast: (id: number) => void;
+  confirmReq: ConfirmReq | null;
+  confirm: (o: { title: string; message: string; confirmLabel?: string; danger?: boolean }) => Promise<boolean>;
+  sidebarOpen: boolean;
+  setSidebarOpen: (v: boolean) => void;
+}
+
+let toastSeq = 0;
+
+export const useUI = create<UI>((set, get) => ({
+  drawer: [],
+  openEntity: (id, replace) =>
+    set((s) => {
+      if (s.drawer[s.drawer.length - 1] === id) return s;
+      if (replace || !s.drawer.length) return { drawer: [id] };
+      return { drawer: [...s.drawer.filter((x) => x !== id), id].slice(-12) };
+    }),
+  drawerBack: () => set((s) => ({ drawer: s.drawer.slice(0, -1) })),
+  closeDrawer: () => set({ drawer: [] }),
+  saveState: 'idle',
+  setSaveState: (saveState) => set({ saveState }),
+  toasts: [],
+  toast: (text, tone = 'ok', action) => {
+    const id = ++toastSeq;
+    set((s) => ({ toasts: [...s.toasts, { id, text, tone, action }] }));
+    setTimeout(() => get().dismissToast(id), tone === 'error' ? 7000 : 3800);
+  },
+  dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+  confirmReq: null,
+  confirm: ({ title, message, confirmLabel = 'Confirmar', danger = false }) =>
+    new Promise<boolean>((resolve) =>
+      set({ confirmReq: { title, message, confirmLabel, danger, resolve: (ok) => { set({ confirmReq: null }); resolve(ok); } } })),
+  sidebarOpen: false,
+  setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
+}));

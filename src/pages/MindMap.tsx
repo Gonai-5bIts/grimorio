@@ -1,0 +1,430 @@
+import {
+  memo, useCallback, useEffect, useMemo, useRef, useState,
+} from 'react';
+import {
+  ReactFlow, ReactFlowProvider, Background, BackgroundVariant, Controls, MiniMap, Panel, Handle, Position,
+  ConnectionMode, EdgeLabelRenderer, BaseEdge, useInternalNode, useReactFlow,
+  type Node, type Edge, type NodeProps, type EdgeProps, type NodeChangeset, type Connection as FlowConnection,
+  type InternalNode, type OnBeforeDelete,
+} from '@xyflow/react';
+import {
+  Plus, Filter, LayoutGrid, X, ArrowLeftRight, Trash2, Star, Lock, Network, Eye, EyeOff,
+} from 'lucide-react';
+import type { Entity, EntityKind, Id } from '../db/types';
+import { useCampaign } from '../lib/campaign';
+import { KINDS, KIND_ORDER } from '../lib/kinds';
+import { useUI } from '../lib/store';
+import { save } from '../lib/save';
+import {
+  createEntity, createRelationship, deleteEntity, deleteRelationship, setPosition, updateEntity, updateRelationship,
+} from '../db/repo';
+import { createBackup } from '../db/io';
+import { useRoute } from '../lib/router';
+import { norm } from '../lib/search';
+import { Btn, KindIcon } from '../components/ui';
+
+type ENode = Node<{ e: Entity; dim: boolean; hl: boolean }, 'entity'>;
+type EEdge = Edge<{ label: string; color: string; derived: boolean; curve: number }, 'floating'>;
+
+export function MindMap() {
+  return (
+    <ReactFlowProvider>
+      <MapInner />
+    </ReactFlowProvider>
+  );
+}
+
+const NODE_W = 188;
+
+/** Posição inicial para elementos que ainda não foram posicionados: colunas por tipo. */
+function autoPos(e: Entity, idxInKind: number, kinds: EntityKind[]) {
+  const col = Math.max(0, kinds.indexOf(e.kind));
+  return { x: col * (NODE_W + 80), y: idxInKind * 92 };
+}
+/** só os tipos presentes viram colunas (sem buracos) */
+const presentKinds = (list: Entity[]) => KIND_ORDER.filter((k) => list.some((e) => e.kind === k));
+const FIT = { padding: '56px' as const, maxZoom: 1.1 };
+
+function MapInner() {
+  const d = useCampaign();
+  const { openEntity, confirm, toast } = useUI();
+  const route = useRoute();
+  const rf = useReactFlow<ENode, EEdge>();
+  const wrap = useRef<HTMLDivElement>(null);
+
+  // ---- filtros (lembrados por campanha) ----
+  const fkey = `grimorio:map:${d.campaign.id}`;
+  const saved = useMemo(() => { try { return JSON.parse(localStorage.getItem(fkey) || '{}'); } catch { return {}; } }, [fkey]);
+  const [hidden, setHidden] = useState<EntityKind[]>(saved.hidden ?? []);
+  const [tag, setTag] = useState<string>(saved.tag ?? '');
+  const [showDerived, setShowDerived] = useState<boolean>(saved.showDerived ?? true);
+  const [q, setQ] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  useEffect(() => { localStorage.setItem(fkey, JSON.stringify({ hidden, tag, showDerived })); }, [fkey, hidden, tag, showDerived]);
+
+  const [selEdge, setSelEdge] = useState<Id | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; fx: number; fy: number } | null>(null);
+
+  const visible = useMemo(
+    () => d.entities.filter((e) => !hidden.includes(e.kind) && (!tag || e.tags.includes(tag))),
+    [d.entities, hidden, tag],
+  );
+  const visibleIds = useMemo(() => new Set(visible.map((e) => e.id)), [visible]);
+  const nq = norm(q.trim());
+
+  // ---- nós vindos do banco ----
+  const dbNodes = useMemo<ENode[]>(() => {
+    const counters: Record<string, number> = {};
+    const kinds = presentKinds(visible.filter((e) => !e.pos));
+    return visible.map((e) => {
+      const i = e.pos ? 0 : (counters[e.kind] = (counters[e.kind] ?? -1) + 1);
+      const hl = !!nq && norm(e.name).includes(nq);
+      return { id: e.id, type: 'entity', position: e.pos ?? autoPos(e, i, kinds), data: { e, dim: !!nq && !hl, hl } };
+    });
+  }, [visible, nq]);
+
+  // estado local para arraste suave; ressincroniza quando o banco muda
+  const [nodes, setNodes] = useState<ENode[]>(dbNodes);
+  const dragging = useRef(new Set<string>());
+  useEffect(() => {
+    setNodes((cur) => {
+      const local = new Map(cur.map((n) => [n.id, n]));
+      return dbNodes.map((n) => {
+        const l = local.get(n.id);
+        if (!l) return n;
+        return { ...n, selected: l.selected, position: dragging.current.has(n.id) ? l.position : n.position };
+      });
+    });
+  }, [dbNodes]);
+  const onNodesChange = useCallback((ch: NodeChangeset<ENode>) => {
+    // exclusões passam por onBeforeDelete; aqui só movimento/seleção/medidas
+    ch.getByType('remove').forEach((c) => ch.remove(c));
+    setNodes((ns) => ch.applyTo(ns));
+  }, []);
+
+  // ---- arestas: relacionamentos + referências + hierarquia ----
+  const edges = useMemo<EEdge[]>(() => {
+    const list: EEdge[] = [];
+    const pairCount = new Map<string, number>();
+    const curveFor = (a: string, b: string) => {
+      const k = a < b ? `${a}|${b}` : `${b}|${a}`;
+      const n = pairCount.get(k) ?? 0; pairCount.set(k, n + 1);
+      const sign = a < b ? 1 : -1;
+      return n === 0 ? 0 : sign * Math.ceil(n / 2) * (n % 2 ? 1 : -1) * 46;
+    };
+    for (const r of d.relationships) {
+      if (!visibleIds.has(r.sourceId) || !visibleIds.has(r.targetId)) continue;
+      const t = d.relType(r.typeId);
+      list.push({
+        id: r.id, source: r.sourceId, target: r.targetId, type: 'floating', selected: r.id === selEdge,
+        data: { label: r.label || t?.label || 'relacionado a', color: t?.color ?? '#a8a296', derived: false, curve: curveFor(r.sourceId, r.targetId) },
+      });
+    }
+    if (showDerived) {
+      for (const e of visible) {
+        for (const f of KINDS[e.kind].fields) {
+          const tid = f.ref && e.fields[f.key];
+          if (tid && visibleIds.has(tid)) {
+            list.push({ id: `ref:${e.id}:${f.key}`, source: e.id, target: tid, type: 'floating', deletable: false, selectable: false,
+              data: { label: f.label.toLowerCase(), color: KINDS[f.ref!].color, derived: true, curve: curveFor(e.id, tid) } });
+          }
+        }
+        if (e.parentId && visibleIds.has(e.parentId)) {
+          list.push({ id: `parent:${e.id}`, source: e.id, target: e.parentId, type: 'floating', deletable: false, selectable: false,
+            data: { label: 'fica em', color: KINDS[e.kind].color, derived: true, curve: curveFor(e.id, e.parentId) } });
+        }
+      }
+    }
+    return list;
+  }, [d.relationships, d.relType, visible, visibleIds, showDerived, selEdge]);
+
+  // ---- foco vindo da ficha ("Ver no mapa") ----
+  const focusId = route.query.get('foco');
+  useEffect(() => {
+    if (!focusId) return;
+    const n = nodes.find((x) => x.id === focusId);
+    if (!n) { if (d.byId.has(focusId)) toast('Esse elemento está oculto pelos filtros do mapa.', 'info'); return; }
+    const t = setTimeout(() => {
+      rf.setCenter(n.position.x + NODE_W / 2, n.position.y + 28, { zoom: 1.2, duration: 500 });
+      setNodes((ns) => ns.map((x) => ({ ...x, selected: x.id === focusId })));
+    }, 60);
+    return () => clearTimeout(t);
+    // só ao chegar com o parâmetro
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusId]);
+
+  // ---- ações ----
+  const onNodeDragStart = (_: unknown, __: ENode, ns: ENode[]) => ns.forEach((n) => dragging.current.add(n.id));
+  const onNodeDragStop = (_: unknown, __: ENode, ns: ENode[]) => {
+    save(async () => { await Promise.all(ns.map((n) => setPosition(n.id, { x: Math.round(n.position.x), y: Math.round(n.position.y) }))); })
+      .finally(() => ns.forEach((n) => dragging.current.delete(n.id)));
+  };
+
+  const onConnect = async (c: FlowConnection) => {
+    if (!c.source || !c.target || c.source === c.target) return;
+    const r = await save(() => createRelationship(d.campaign.id, c.source, c.target, null, ''));
+    if (r) { setSelEdge(r.id); toast('Conexão criada. Escolha o tipo no painel.', 'info'); }
+  };
+
+  const onBeforeDelete: OnBeforeDelete<ENode, EEdge> = async ({ nodes: ns, edges: es }) => {
+    const rels = es.filter((e) => !e.data?.derived);
+    if (ns.length) {
+      const names = ns.map((n) => `"${n.data.e.name}"`).join(', ');
+      const ok = await confirm({
+        title: ns.length > 1 ? `Excluir ${ns.length} elementos?` : `Excluir ${names}?`,
+        message: `Isso apaga ${ns.length > 1 ? `${names} ` : 'o elemento '}da campanha inteira (fichas, conexões e vínculos), não só do mapa. Para só esconder, use os filtros. Um backup é feito antes.`,
+        confirmLabel: 'Excluir', danger: true,
+      });
+      if (!ok) return false;
+      await createBackup(d.campaign.id, 'Antes de excluir pelo mapa');
+      await save(async () => { for (const n of ns) await deleteEntity(n.id); });
+    }
+    if (rels.length) await save(async () => { for (const e of rels) await deleteRelationship(e.id); });
+    setSelEdge(null);
+    return false; // o banco é a fonte: os nós somem pela consulta reativa
+  };
+
+  const addAt = async (kind: EntityKind, pos?: { x: number; y: number }) => {
+    let p = pos;
+    if (!p) {
+      const b = wrap.current!.getBoundingClientRect();
+      p = rf.screenToFlowPosition({ x: b.left + b.width / 2 - NODE_W / 2, y: b.top + b.height / 2 - 28 });
+      p = { x: p.x + (Math.random() * 60 - 30), y: p.y + (Math.random() * 60 - 30) };
+    }
+    if (hidden.includes(kind)) setHidden(hidden.filter((k) => k !== kind));
+    const e = await save(() => createEntity(d.campaign.id, kind, { pos: { x: Math.round(p!.x), y: Math.round(p!.y) } }));
+    setMenu(null);
+    if (e) openEntity(e.id, true);
+  };
+
+  const tidy = async () => {
+    const ok = await confirm({ title: 'Reorganizar o mapa?', message: `As posições dos ${visible.length} elementos visíveis serão refeitas em colunas por tipo. As conexões não mudam.`, confirmLabel: 'Reorganizar' });
+    if (!ok) return;
+    const counters: Record<string, number> = {};
+    const kinds = presentKinds(visible);
+    await save(async () => {
+      for (const e of visible) {
+        const i = counters[e.kind] = (counters[e.kind] ?? -1) + 1;
+        await setPosition(e.id, autoPos(e, i, kinds));
+      }
+    });
+    setTimeout(() => rf.fitView({ ...FIT, duration: 400 }), 80);
+  };
+
+  const allTags = useMemo(() => [...new Set(d.entities.flatMap((e) => e.tags))].sort(), [d.entities]);
+  const selRel = selEdge ? d.relationships.find((r) => r.id === selEdge) : undefined;
+
+  return (
+    <div className="map-wrap" ref={wrap}
+      onDoubleClick={(ev) => {
+        if (!(ev.target as HTMLElement).classList.contains('react-flow__pane')) return;
+        const b = wrap.current!.getBoundingClientRect();
+        const fp = rf.screenToFlowPosition({ x: ev.clientX, y: ev.clientY });
+        setMenu({ x: ev.clientX - b.left, y: ev.clientY - b.top, fx: fp.x - NODE_W / 2, fy: fp.y - 28 });
+      }}>
+      <ReactFlow<ENode, EEdge>
+        nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+        onNodesChange={onNodesChange}
+        onNodeDragStart={onNodeDragStart} onNodeDragStop={onNodeDragStop}
+        onNodeClick={(_, n) => { setSelEdge(null); openEntity(n.id, true); }}
+        onEdgeClick={(_, e) => { if (!e.data?.derived) setSelEdge(e.id); }}
+        onPaneClick={() => { setSelEdge(null); setMenu(null); }}
+        onConnect={onConnect} onBeforeDelete={onBeforeDelete}
+        connectionMode={ConnectionMode.Loose} connectionRadius={70}
+        deleteKeyCode={['Delete', 'Backspace']} zoomOnDoubleClick={false}
+        minZoom={0.15} maxZoom={2.5} fitViewOptions={FIT}
+        onInit={(inst) => { if (!focusId) setTimeout(() => inst.fitView(FIT), 80); }}
+        onlyRenderVisibleElements proOptions={{ hideAttribution: true }}
+      >
+        <Background variant={BackgroundVariant.Dots} gap={24} size={1.2} color="#3a3329" />
+        <Controls showInteractive={false} position="bottom-left" />
+        <MiniMap pannable zoomable position="bottom-right" maskColor="rgba(10,8,6,.7)"
+          nodeColor={(n) => KINDS[(n as ENode).data.e.kind].color} nodeStrokeWidth={0} />
+
+        <Panel position="top-left" className="map-toolbar">
+          <div className="map-add" role="group" aria-label="Adicionar ao mapa">
+            {KIND_ORDER.map((k) => (
+              <button key={k} type="button" className="map-add-btn" style={{ '--k': KINDS[k].color } as React.CSSProperties}
+                onClick={() => addAt(k)} title={`Adicionar ${KINDS[k].label.toLowerCase()}`} aria-label={`Adicionar ${KINDS[k].label.toLowerCase()}`}>
+                <KindIcon kind={k} size={16} /><Plus size={10} className="map-add-plus" />
+              </button>
+            ))}
+          </div>
+          <div className="map-search">
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Destacar…" aria-label="Destacar elementos no mapa"
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                const n = nodes.find((x) => x.data.hl);
+                if (n) rf.setCenter(n.position.x + NODE_W / 2, n.position.y + 28, { zoom: 1.2, duration: 400 });
+              }} />
+            {q && <button type="button" aria-label="Limpar destaque" onClick={() => setQ('')}><X size={13} /></button>}
+          </div>
+          <Btn size="sm" variant={filtersOpen || hidden.length || tag ? 'primary' : 'subtle'} icon={<Filter size={14} />} onClick={() => setFiltersOpen(!filtersOpen)} aria-expanded={filtersOpen}>
+            Filtros{hidden.length || tag ? ` (${hidden.length + (tag ? 1 : 0)})` : ''}
+          </Btn>
+          <Btn size="sm" variant="subtle" icon={<LayoutGrid size={14} />} onClick={tidy} title="Reorganizar em colunas por tipo">Organizar</Btn>
+        </Panel>
+
+        {filtersOpen && (
+          <Panel position="top-left" className="map-filters">
+            <h4>Tipos visíveis</h4>
+            <div className="filter-kinds">
+              {KIND_ORDER.map((k) => {
+                const on = !hidden.includes(k);
+                const n = d.entities.filter((e) => e.kind === k).length;
+                return (
+                  <button key={k} type="button" className="chip chip-btn" aria-pressed={on} style={{ '--k': KINDS[k].color } as React.CSSProperties}
+                    onClick={() => setHidden(on ? [...hidden, k] : hidden.filter((x) => x !== k))}>
+                    {on ? <Eye size={12} /> : <EyeOff size={12} />}{KINDS[k].plural} <span className="count">{n}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {allTags.length > 0 && (
+              <div className="field"><label htmlFor="mt">Somente com a etiqueta</label>
+                <select id="mt" className="input" value={tag} onChange={(e) => setTag(e.target.value)}>
+                  <option value="">Qualquer</option>{allTags.map((t) => <option key={t} value={t}>#{t}</option>)}
+                </select>
+              </div>
+            )}
+            <label className="check"><input type="checkbox" checked={showDerived} onChange={(e) => setShowDerived(e.target.checked)} /> Mostrar hierarquia e campos (linhas tracejadas)</label>
+            <div className="row gap end">
+              <Btn size="sm" variant="ghost" onClick={() => { setHidden([]); setTag(''); }}>Mostrar tudo</Btn>
+              <Btn size="sm" variant="ghost" icon={<X size={14} />} onClick={() => setFiltersOpen(false)}>Fechar</Btn>
+            </div>
+          </Panel>
+        )}
+
+        {selRel && (
+          <Panel position="top-right" className="edge-editor">
+            <RelationEditor relId={selRel.id} onClose={() => setSelEdge(null)} />
+          </Panel>
+        )}
+
+        {d.entities.length === 0 && (
+          <Panel position="top-center" className="map-empty">
+            <Network size={22} />
+            <p><strong>Mapa vazio.</strong> Use os botões acima ou dê um duplo clique no espaço para criar. Arraste da bolinha de um nó até outro para conectar.</p>
+          </Panel>
+        )}
+      </ReactFlow>
+
+      {menu && (
+        <div className="quick-menu" style={{ left: menu.x, top: menu.y }} role="menu" aria-label="Criar aqui">
+          {KIND_ORDER.map((k) => (
+            <button key={k} type="button" role="menuitem" onClick={() => addAt(k, { x: menu.fx, y: menu.fy })} style={{ '--k': KINDS[k].color } as React.CSSProperties}>
+              <KindIcon kind={k} size={14} />{KINDS[k].label}
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="map-hint">Clique: abrir ficha · Duplo clique no nome: renomear · Arraste a bolinha: conectar · Delete: excluir · Duplo clique no fundo: criar</p>
+    </div>
+  );
+}
+
+function RelationEditor({ relId, onClose }: { relId: Id; onClose: () => void }) {
+  const d = useCampaign();
+  const r = d.relationships.find((x) => x.id === relId);
+  const [label, setLabel] = useState(r?.label ?? '');
+  useEffect(() => { setLabel(r?.label ?? ''); }, [relId]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!r) return null;
+  const a = d.byId.get(r.sourceId); const b = d.byId.get(r.targetId);
+  const up = (p: Parameters<typeof updateRelationship>[1]) => save(() => updateRelationship(r.id, p));
+  return (
+    <div className="stack">
+      <div className="row gap-sm"><h4 className="grow">Conexão</h4><Btn size="sm" variant="ghost" icon={<X size={14} />} aria-label="Fechar" onClick={onClose} /></div>
+      <p className="small"><strong>{a?.name}</strong> → <strong>{b?.name}</strong></p>
+      <div className="field"><label htmlFor="rt">Tipo</label>
+        <select id="rt" className="input" value={r.typeId ?? ''} onChange={(e) => up({ typeId: e.target.value || null })}>
+          <option value="">— sem tipo —</option>
+          {d.campaign.relationTypes.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+        </select>
+      </div>
+      <div className="field"><label htmlFor="rl">Rótulo personalizado</label>
+        <input id="rl" className="input" value={label} placeholder={d.relType(r.typeId)?.label ?? 'relacionado a'}
+          onChange={(e) => setLabel(e.target.value)} onBlur={() => label !== r.label && up({ label: label.trim() })}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+      </div>
+      <div className="row gap">
+        <Btn size="sm" icon={<ArrowLeftRight size={14} />} onClick={() => up({ sourceId: r.targetId, targetId: r.sourceId })}>Inverter</Btn>
+        <span className="grow" />
+        <Btn size="sm" variant="danger" icon={<Trash2 size={14} />} onClick={async () => { await save(() => deleteRelationship(r.id)); onClose(); }}>Excluir</Btn>
+      </div>
+    </div>
+  );
+}
+
+// ---------- nó ----------
+const EntityNode = memo(function EntityNode({ data, selected }: NodeProps<ENode>) {
+  const { e, dim, hl } = data;
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(e.name);
+  useEffect(() => { if (!editing) setName(e.name); }, [e.name, editing]);
+  const commit = () => { setEditing(false); const n = name.trim(); if (n && n !== e.name) save(() => updateEntity(e.id, { name: n })); };
+  return (
+    <div className={`mnode ${selected ? 'sel' : ''} ${dim ? 'dim' : ''} ${hl ? 'hl' : ''}`} style={{ '--k': KINDS[e.kind].color, width: NODE_W } as React.CSSProperties}>
+      <Handle type="target" position={Position.Left} className="h-target" isConnectableStart={false} />
+      <span className="mnode-icon">{e.image ? <img src={e.image} alt="" /> : <KindIcon kind={e.kind} size={16} />}</span>
+      <span className="mnode-text">
+        {editing ? (
+          <input className="mnode-input nodrag" autoFocus value={name} onChange={(ev) => setName(ev.target.value)} onBlur={commit}
+            onKeyDown={(ev) => { if (ev.key === 'Enter') commit(); if (ev.key === 'Escape') { setName(e.name); setEditing(false); } ev.stopPropagation(); }}
+            onClick={(ev) => ev.stopPropagation()} aria-label="Nome" />
+        ) : (
+          <span className="mnode-name" onDoubleClick={(ev) => { ev.stopPropagation(); setEditing(true); }} title="Duplo clique para renomear">{e.name}</span>
+        )}
+        <span className="mnode-cat">{e.category || KINDS[e.kind].label}{e.secret ? <Lock size={10} aria-label="tem segredos" /> : null}</span>
+      </span>
+      {e.favorite && <Star size={12} className="mnode-fav" fill="currentColor" aria-label="favorito" />}
+      <Handle type="source" position={Position.Right} className="h-source" title="Arraste até outro nó para conectar" />
+    </div>
+  );
+});
+
+// ---------- aresta flutuante (liga bordas dos nós) ----------
+function borderPoint(n: InternalNode, toward: { x: number; y: number }) {
+  const w = n.measured.width ?? NODE_W; const h = n.measured.height ?? 56;
+  const cx = n.internals.positionAbsolute.x + w / 2; const cy = n.internals.positionAbsolute.y + h / 2;
+  const dx = toward.x - cx; const dy = toward.y - cy;
+  if (!dx && !dy) return { x: cx, y: cy };
+  const s = Math.min(Math.abs((w / 2 + 4) / (dx || 1e-9)), Math.abs((h / 2 + 4) / (dy || 1e-9)));
+  return { x: cx + dx * s, y: cy + dy * s };
+}
+const center = (n: InternalNode) => ({
+  x: n.internals.positionAbsolute.x + (n.measured.width ?? NODE_W) / 2,
+  y: n.internals.positionAbsolute.y + (n.measured.height ?? 56) / 2,
+});
+
+function FloatingEdge({ id, source, target, data, selected }: EdgeProps<EEdge>) {
+  const s = useInternalNode(source); const t = useInternalNode(target);
+  if (!s || !t || !data) return null;
+  const sc = center(s); const tc = center(t);
+  // ponto de controle deslocado para separar conexões paralelas
+  const mx = (sc.x + tc.x) / 2; const my = (sc.y + tc.y) / 2;
+  const len = Math.hypot(tc.x - sc.x, tc.y - sc.y) || 1;
+  const nx = -(tc.y - sc.y) / len; const ny = (tc.x - sc.x) / len;
+  const c = { x: mx + nx * data.curve * 2, y: my + ny * data.curve * 2 };
+  const p1 = borderPoint(s, data.curve ? c : tc); const p2 = borderPoint(t, data.curve ? c : sc);
+  const path = `M ${p1.x} ${p1.y} Q ${c.x} ${c.y} ${p2.x} ${p2.y}`;
+  const lx = 0.25 * p1.x + 0.5 * c.x + 0.25 * p2.x; const ly = 0.25 * p1.y + 0.5 * c.y + 0.25 * p2.y;
+  const ang = Math.atan2(p2.y - c.y, p2.x - c.x);
+  const ah = 8;
+  const arrow = `M ${p2.x} ${p2.y} L ${p2.x - ah * Math.cos(ang - 0.45)} ${p2.y - ah * Math.sin(ang - 0.45)} L ${p2.x - ah * Math.cos(ang + 0.45)} ${p2.y - ah * Math.sin(ang + 0.45)} Z`;
+  return (
+    <>
+      <BaseEdge id={id} path={path} interactionWidth={18}
+        style={{ stroke: data.color, strokeWidth: selected ? 2.6 : 1.6, strokeDasharray: data.derived ? '5 5' : undefined, opacity: data.derived ? 0.55 : 0.9 }} />
+      <path d={arrow} fill={data.color} opacity={data.derived ? 0.55 : 0.9} />
+      <EdgeLabelRenderer>
+        <div className={`edge-label ${data.derived ? 'derived' : ''} ${selected ? 'sel' : ''}`}
+          style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)`, '--c': data.color } as React.CSSProperties}>
+          {data.label}
+        </div>
+      </EdgeLabelRenderer>
+    </>
+  );
+}
+
+const nodeTypes = { entity: EntityNode };
+const edgeTypes = { floating: FloatingEdge };

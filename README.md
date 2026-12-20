@@ -1,0 +1,43 @@
+# Grimório
+
+Gerenciador de campanhas de RPG para mestres, independente de sistema. Roda inteiro no navegador, sem servidor nem login.
+
+## Rodar
+
+```
+npm install
+npm run dev      # desenvolvimento
+npm run build    # gera dist/ (abre de qualquer pasta, base relativa)
+npm test         # testes da camada de dados
+```
+
+## O que tem
+
+- **Campanhas** independentes, com exemplo pronto ("As Cinzas de Valmora").
+- **Elementos**: personagens, locais, organizações, eventos, objetos, missões e anotações. Cada um tem ficha com imagem, categoria, campos do tipo, campos personalizados (com opção de segredo), segredos do mestre, tags, favoritos e conexões.
+- **Mapa mental** (React Flow): criar, arrastar, conectar, nomear o tipo da relação, renomear no próprio nó, filtrar por tipo/tag, destacar, reorganizar, zoom e minimapa. Clicar num nó abre a ficha ao lado sem sair do mapa.
+- **Relacionamentos** com tipos personalizados por campanha (cor, rótulo). Campos de referência (ex.: localização atual) e hierarquia aparecem como ligações tracejadas.
+- **Locais e organizações** com hierarquia (sem ciclos).
+- **Anotações** em markdown simples com links `[[Nome do elemento]]`.
+- **Sessões**: objetivos e eventos planejados (planejado/realizado/adiado), preparação, vínculos, resumo, destaques e "trazer pendências" da sessão anterior.
+- **Busca global** (Ctrl+K) por nome, texto, campos e `#tag`, com filtros por tipo e favoritos.
+- **Dados**: IndexedDB com salvamento automático, backups internos (a cada 10 min, ao sair da campanha e antes de exclusões; últimos 10), exportação/importação JSON de uma ou todas as campanhas. Importar sempre cria uma cópia nova com IDs novos.
+
+## Arquitetura
+
+| Pasta | Conteúdo |
+|---|---|
+| `src/db` | Tipos, Dexie (IndexedDB), repositório com regras (exclusão em cascata, ciclos), importação/exportação/backup, exemplo |
+| `src/lib` | Configuração dos tipos, roteador por hash, estado de interface (zustand), autosave, contexto da campanha, busca, markdown |
+| `src/components` | Shell, ficha (gaveta com pilha de navegação), seletores, diálogos, componentes base |
+| `src/pages` | Campanhas, Visão geral, Biblioteca, Mapa mental, Sessões, Busca, Configurações |
+
+As telas leem o banco com consultas reativas (`useLiveQuery`): editar algo em um lugar atualiza todos os outros.
+
+## Decisões e premissas
+
+- Todos os tipos de elemento ficam numa tabela só (`entities`, com `kind`); anotações se ligam a elementos por relacionamento ("sobre").
+- Tags são texto livre por elemento.
+- Os dados ficam só neste navegador. Limpar os dados do site apaga tudo: exporte o JSON com frequência.
+- Imagens são reduzidas (até 640 px, WebP) e guardadas dentro da campanha.
+- Nós ainda não posicionados no mapa recebem posição automática por tipo até serem movidos.
