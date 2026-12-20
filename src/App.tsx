@@ -13,6 +13,8 @@ import { EntityLibrary } from './pages/EntityLibrary';
 import { SessionsPage } from './pages/Sessions';
 import { SearchPage } from './pages/Search';
 import { SettingsPage } from './pages/Settings';
+import { TimelinePage } from './pages/Timeline';
+import { TableModePage } from './pages/TableMode';
 
 // o mapa (React Flow) é a parte mais pesada: só baixa quando for aberto
 const MindMap = lazy(() => import('./pages/MindMap').then((m) => ({ default: m.MindMap })));
@@ -52,6 +54,8 @@ function Page() {
   switch (section) {
     case 'mapa': return <Suspense fallback={<p className="muted map-loading">Abrindo o mapa…</p>}><MindMap /></Suspense>;
     case 'sessoes': return <SessionsPage />;
+    case 'linha-do-tempo': return <TimelinePage />;
+    case 'mesa': return <TableModePage />;
     case 'busca': return <SearchPage />;
     case 'config': return <SettingsPage />;
     default: return <Overview />;

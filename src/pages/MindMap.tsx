@@ -19,6 +19,7 @@ import {
   createEntity, createRelationship, deleteEntity, deleteRelationship, setPosition, updateEntity, updateRelationship,
 } from '../db/repo';
 import { createBackup } from '../db/io';
+import { withoutHistory } from '../lib/history';
 import { useRoute } from '../lib/router';
 import { norm } from '../lib/search';
 import { Btn, KindIcon } from '../components/ui';
@@ -100,7 +101,7 @@ function MapInner() {
     const todo = [...fresh].filter(([id]) => !persisting.current.has(id));
     if (!todo.length) return;
     todo.forEach(([id]) => persisting.current.add(id));
-    Promise.all(todo.map(([id, p]) => setPosition(id, { x: Math.round(p.x), y: Math.round(p.y) })))
+    withoutHistory(() => Promise.all(todo.map(([id, p]) => setPosition(id, { x: Math.round(p.x), y: Math.round(p.y) }))))
       .catch(() => todo.forEach(([id]) => persisting.current.delete(id)));
   }, [fresh]);
 

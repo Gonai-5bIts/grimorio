@@ -8,8 +8,10 @@ import '@xyflow/react/dist/base.css';
 import './styles.css';
 import App from './App';
 import { requestPersistence } from './db/db';
+import { installHistory } from './lib/history';
 
 requestPersistence();
+installHistory();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

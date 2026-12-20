@@ -4,6 +4,7 @@ import {
   EXPORT_FORMAT, EXPORT_VERSION, type CampaignExport, type Entity, type Id,
 } from './types';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
+import { withoutHistory } from '../lib/history';
 
 export async function exportCampaign(campaignId: Id): Promise<CampaignExport> {
   const campaign = await db.campaigns.get(campaignId);
@@ -41,7 +42,8 @@ export function validateExport(v: unknown): CampaignExport {
  * Importa como campanha NOVA, gerando ids novos (evita colisão ao importar
  * duas vezes o mesmo arquivo) e remapeando todas as referências.
  */
-export async function importCampaign(raw: unknown, nameSuffix = ''): Promise<Id> {
+export const importCampaign = (raw: unknown, nameSuffix = ''): Promise<Id> => withoutHistory(() => importCampaignRaw(raw, nameSuffix));
+async function importCampaignRaw(raw: unknown, nameSuffix: string): Promise<Id> {
   const data = validateExport(raw);
   const map = new Map<Id, Id>();
   const m = (id: Id | null | undefined) => (id ? map.get(id) ?? null : null);
@@ -110,7 +112,8 @@ export async function createBackup(campaignId: Id, label = 'Automático') {
 }
 
 /** Restaura como cópia, sem sobrescrever a campanha atual. */
-export async function restoreBackup(backupId: Id) {
+export const restoreBackup = (backupId: Id) => withoutHistory(() => restoreBackupRaw(backupId));
+async function restoreBackupRaw(backupId: Id) {
   const b = await db.backups.get(backupId);
   if (!b) throw new Error('Backup não encontrado.');
   const when = new Date(b.createdAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
@@ -128,3 +131,19 @@ export function downloadJSON(data: unknown, filename: string) {
 
 export const slug = (s: string) =>
   s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'campanha';
+
+// ---------- lembrete de exportação ----------
+const EXP_KEY = (id: Id) => `grimorio:exportado:${id}`;
+export const lastExported = (id: Id) => Number(localStorage.getItem(EXP_KEY(id))) || 0;
+const markExported = (ids: Id[]) => ids.forEach((id) => localStorage.setItem(EXP_KEY(id), String(Date.now())));
+
+/** Exporta e baixa uma campanha, registrando a data (usada pelo lembrete). */
+export async function downloadCampaign(id: Id, filename: string) {
+  downloadJSON(await exportCampaign(id), filename);
+  markExported([id]);
+}
+export async function downloadAll() {
+  const all = await exportAll();
+  downloadJSON(all, `grimorio-backup-${new Date().toISOString().slice(0, 10)}.json`);
+  markExported(all.map((c) => c.campaign.id));
+}

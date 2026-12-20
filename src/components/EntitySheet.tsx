@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  ArrowLeft, X, Star, Trash2, Lock, Plus, Link2, Network, Eye, Pencil, ChevronRight, CalendarDays, EyeOff,
+  ArrowLeft, X, Star, Trash2, Lock, Printer, Plus, Link2, Network, Eye, Pencil, ChevronRight, CalendarDays, EyeOff,
 } from 'lucide-react';
 import type { Entity, Id } from '../db/types';
 import { useCampaign, connectionsOf, ancestry, type Connection } from '../lib/campaign';
@@ -76,6 +76,7 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
           onClick={() => up({ favorite: !e.favorite })} aria-pressed={e.favorite} aria-label="Favorito" title={e.favorite ? 'Remover dos favoritos' : 'Favoritar'} />
         <Btn variant="ghost" icon={<Network size={16} />} title="Ver no mapa" aria-label="Ver no mapa"
           onClick={() => { go(e.campaignId, 'mapa', null, { foco: e.id }); }} />
+        <Btn variant="ghost" icon={<Printer size={16} />} onClick={() => window.print()} aria-label="Imprimir ou salvar em PDF" title="Imprimir / PDF (os segredos só saem se estiverem visíveis)" />
         <Btn variant="ghost" icon={<Trash2 size={16} />} onClick={remove} aria-label="Excluir" title="Excluir" />
         <Btn variant="ghost" icon={<X size={16} />} onClick={onClose} aria-label="Fechar" title="Fechar (Esc)" />
       </header>

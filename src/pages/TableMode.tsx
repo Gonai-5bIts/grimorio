@@ -1,0 +1,182 @@
+import { useMemo, useState } from 'react';
+import { Swords, Check, Clock, PauseCircle, Plus, X, Send, Flag, Search as SearchIcon, Lock } from 'lucide-react';
+import type { ItemStatus, Session } from '../db/types';
+import { useCampaign } from '../lib/campaign';
+import { KINDS } from '../lib/kinds';
+import { useUI } from '../lib/store';
+import { save } from '../lib/save';
+import { createSession, uid, updateSession } from '../db/repo';
+import { go, useRoute } from '../lib/router';
+import { searchAll } from '../lib/search';
+import { Avatar, Btn, Empty, KindChip } from '../components/ui';
+
+const STATUS: Record<ItemStatus, { label: string; icon: typeof Check; next: ItemStatus }> = {
+  planned: { label: 'Planejado', icon: Clock, next: 'done' },
+  done: { label: 'Realizado', icon: Check, next: 'postponed' },
+  postponed: { label: 'Adiado', icon: PauseCircle, next: 'planned' },
+};
+
+/** Sessão escolhida: ?s=<id>, senão a próxima planejada, senão a última. */
+function pickSession(sessions: Session[], wanted: string | null) {
+  if (wanted) { const s = sessions.find((x) => x.id === wanted); if (s) return s; }
+  const sorted = [...sessions].sort((a, b) => a.number - b.number);
+  return sorted.find((s) => s.status === 'planned') ?? sorted.at(-1);
+}
+
+/** Tela para usar durante o jogo: checklist, registro ao vivo e consulta rápida. */
+export function TableModePage() {
+  const d = useCampaign();
+  const route = useRoute();
+  const s = pickSession(d.sessions, route.query.get('s'));
+  const create = async () => { const n = await save(() => createSession(d.campaign.id)); if (n) go(d.campaign.id, 'mesa', null, { s: n.id }); };
+
+  if (!s) {
+    return (
+      <div className="page">
+        <Empty icon={<Swords size={28} />} title="Nenhuma sessão para jogar">
+          <p className="muted">O modo mesa usa uma sessão: objetivos, elementos em cena e um registro do que acontece.</p>
+          <Btn variant="primary" icon={<Plus size={16} />} onClick={create}>Criar sessão</Btn>
+        </Empty>
+      </div>
+    );
+  }
+  return <Table s={s} key={s.id} />;
+}
+
+function Table({ s }: { s: Session }) {
+  const d = useCampaign();
+  const { openEntity, confirm, toast } = useUI();
+  const up = (patch: Partial<Session>) => save(() => updateSession(s.id, patch));
+  const [log, setLog] = useState('');
+  const [newItem, setNewItem] = useState('');
+  const [q, setQ] = useState('');
+  const [secrets, setSecrets] = useState(false);
+  const scene = s.linkedIds.map((id) => d.byId.get(id)).filter((e): e is NonNullable<typeof e> => !!e);
+  const hits = useMemo(() => searchAll(q, d.entities, []).slice(0, 8), [q, d.entities]);
+  const logLines = s.notes.split('\n').filter((l) => l.trim());
+
+  const addLog = () => {
+    const t = log.trim(); if (!t) return;
+    const hh = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    up({ notes: `${s.notes.trimEnd()}${s.notes.trim() ? '\n' : ''}- [${hh}] ${t}` });
+    setLog('');
+  };
+  const addItem = () => {
+    const t = newItem.trim(); if (!t) return;
+    up({ items: [...s.items, { id: uid(), kind: 'event', text: t, status: 'planned' }] });
+    setNewItem('');
+  };
+  const toggleScene = (id: string) => up({ linkedIds: s.linkedIds.includes(id) ? s.linkedIds.filter((x) => x !== id) : [...s.linkedIds, id] });
+  const finish = async () => {
+    const ok = await confirm({ title: 'Encerrar a sessão?', message: 'Ela fica marcada como jogada. Em seguida você escreve o resumo; o registro ao vivo fica nas anotações.', confirmLabel: 'Encerrar' });
+    if (!ok) return;
+    await up({ status: 'done' });
+    toast(`Sessão ${s.number} encerrada.`, 'ok');
+    go(d.campaign.id, 'sessoes', s.id);
+  };
+
+  return (
+    <div className="page table-mode">
+      <header className="page-head">
+        <div className="grow">
+          <p className="eyebrow"><Swords size={13} /> Modo mesa</p>
+          <h1><span className="session-num lg">{s.number}</span> {s.title || `Sessão ${s.number}`}</h1>
+        </div>
+        {d.sessions.length > 1 && (
+          <select className="input auto" aria-label="Trocar de sessão" value={s.id} onChange={(e) => go(d.campaign.id, 'mesa', null, { s: e.target.value })}>
+            {[...d.sessions].sort((a, b) => b.number - a.number).map((x) => <option key={x.id} value={x.id}>Sessão {x.number}{x.title ? ` · ${x.title}` : ''}{x.status === 'done' ? ' (jogada)' : ''}</option>)}
+          </select>
+        )}
+        {s.status === 'planned'
+          ? <Btn variant="primary" icon={<Flag size={16} />} onClick={finish}>Encerrar sessão</Btn>
+          : <span className="chip">Jogada</span>}
+      </header>
+
+      <div className="table-cols">
+        <div className="stack">
+          <section className="panel">
+            <h2>Roteiro</h2>
+            {s.items.length === 0 && <p className="muted small">Sem objetivos ou eventos planejados.</p>}
+            <ul className="checklist">
+              {s.items.map((i) => {
+                const st = STATUS[i.status]; const I = st.icon;
+                return (
+                  <li key={i.id} className={`check-item st-${i.status}`}>
+                    <button type="button" className="status-btn" onClick={() => up({ items: s.items.map((x) => (x.id === i.id ? { ...x, status: st.next } : x)) })}
+                      aria-label={`${i.text || 'Item'}: ${st.label}. Mudar`} title={`${st.label} — clique para mudar`}><I size={15} /><span>{st.label}</span></button>
+                    <span className="grow check-text">{i.text || <em className="muted">sem descrição</em>}</span>
+                  </li>
+                );
+              })}
+            </ul>
+            <form className="row gap-sm" onSubmit={(e) => { e.preventDefault(); addItem(); }}>
+              <input className="input grow" value={newItem} onChange={(e) => setNewItem(e.target.value)} placeholder="Algo que surgiu na mesa…" aria-label="Novo item do roteiro" />
+              <Btn type="submit" size="sm" icon={<Plus size={14} />} disabled={!newItem.trim()}>Adicionar</Btn>
+            </form>
+          </section>
+
+          <section className="panel">
+            <h2>Registro ao vivo</h2>
+            <form className="row gap-sm" onSubmit={(e) => { e.preventDefault(); addLog(); }}>
+              <input className="input grow" value={log} onChange={(e) => setLog(e.target.value)} placeholder="O que acabou de acontecer? (Enter)" aria-label="Registrar acontecimento" autoFocus />
+              <Btn type="submit" size="sm" variant="primary" icon={<Send size={14} />} disabled={!log.trim()} aria-label="Registrar" />
+            </form>
+            {logLines.length === 0
+              ? <p className="muted small">Cada linha vai para as anotações da sessão, com a hora.</p>
+              : <ul className="live-log">{[...logLines].reverse().map((l, i) => <li key={logLines.length - i}>{l.replace(/^- /, '')}</li>)}</ul>}
+          </section>
+
+          {s.prep.trim() && (
+            <details className="panel"><summary><h2>Preparação</h2></summary><p className="pre-wrap">{s.prep}</p></details>
+          )}
+        </div>
+
+        <div className="stack">
+          <section className="panel">
+            <div className="row gap-sm"><h2 className="grow">Em cena</h2>
+              <label className="check small"><input type="checkbox" checked={secrets} onChange={(e) => setSecrets(e.target.checked)} /> Mostrar segredos</label>
+            </div>
+            {scene.length === 0 && <p className="muted small">Busque abaixo e ponha personagens, locais e itens em cena.</p>}
+            <ul className="scene-grid">
+              {scene.map((e) => (
+                <li key={e.id} className="scene-card" style={{ '--k': KINDS[e.kind].color } as React.CSSProperties}>
+                  <button type="button" className="scene-open" onClick={() => openEntity(e.id, true)}>
+                    <Avatar e={e} size={36} />
+                    <span className="grow">
+                      <strong>{e.name}</strong>
+                      <span className="muted small block">{e.category || KINDS[e.kind].label}</span>
+                    </span>
+                  </button>
+                  {e.summary && <p className="small">{e.summary}</p>}
+                  {secrets && e.secret && <p className="small scene-secret"><Lock size={11} /> {e.secret}</p>}
+                  <button type="button" className="scene-remove" aria-label={`Tirar "${e.name}" de cena`} title="Tirar de cena" onClick={() => toggleScene(e.id)}><X size={13} /></button>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section className="panel">
+            <h2>Consulta rápida</h2>
+            <div className="field icon-field">
+              <SearchIcon size={15} aria-hidden />
+              <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome, etiqueta (#), texto…" aria-label="Consulta rápida" />
+            </div>
+            {q && hits.length === 0 && <p className="muted small">Nada encontrado.</p>}
+            <ul className="quick-hits">
+              {hits.map((h) => h.entity && (
+                <li key={h.entity.id} className="row gap-sm">
+                  <button type="button" className="quick-hit grow" onClick={() => openEntity(h.entity!.id, true)}>
+                    <Avatar e={h.entity} size={22} /><strong>{h.entity.name}</strong><KindChip kind={h.entity.kind} text={h.entity.category || KINDS[h.entity.kind].label} />
+                  </button>
+                  <Btn size="sm" variant={s.linkedIds.includes(h.entity.id) ? 'subtle' : 'ghost'} onClick={() => toggleScene(h.entity!.id)}>
+                    {s.linkedIds.includes(h.entity.id) ? 'Em cena' : 'Pôr em cena'}
+                  </Btn>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

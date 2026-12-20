@@ -1,3 +1,4 @@
+import { withoutHistory } from '../lib/history';
 import { db } from './db';
 import type {
   Campaign, Entity, EntityKind, Id, Relationship, Session,
@@ -24,7 +25,8 @@ export async function createCampaign(name: string, description = '', system = ''
 export const updateCampaign = (id: Id, patch: Partial<Campaign>) =>
   db.campaigns.update(id, { ...patch, updatedAt: now() });
 
-export async function deleteCampaign(id: Id) {
+export const deleteCampaign = (id: Id) => withoutHistory(() => deleteCampaignRaw(id));
+async function deleteCampaignRaw(id: Id) {
   await db.transaction('rw', [db.campaigns, db.entities, db.relationships, db.sessions, db.backups], async () => {
     await db.entities.where('campaignId').equals(id).delete();
     await db.relationships.where('campaignId').equals(id).delete();

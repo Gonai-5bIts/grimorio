@@ -22,6 +22,11 @@ npm test         # testes da camada de dados
 - **Locais e organizações** com hierarquia (sem ciclos).
 - **Anotações** em markdown simples com links `[[Nome do elemento]]`.
 - **Sessões**: objetivos e eventos planejados (planejado/realizado/adiado), preparação, vínculos, resumo, destaques e "trazer pendências" da sessão anterior.
+- **Linha do tempo** dos eventos, em ordem manual (setas), com filtro por categoria.
+- **Modo mesa**: roteiro da sessão com status, registro ao vivo com hora, elementos em cena (com segredos opcionais) e consulta rápida.
+- **Desfazer/refazer** (Ctrl+Z / Ctrl+Y ou botões no topo), incluindo exclusões com tudo que elas levaram junto. Dentro de um campo de texto vale o desfazer do próprio campo.
+- **Imprimir / PDF** da ficha pelo botão de impressora.
+- **Lembrete de exportação** quando a campanha mudou e a última cópia tem mais de 7 dias.
 - **Busca global** (Ctrl+K) por nome, texto, campos e `#tag`, com filtros por tipo e favoritos.
 - **Dados**: IndexedDB com salvamento automático, backups internos (a cada 10 min, ao sair da campanha e antes de exclusões; últimos 10), exportação/importação JSON de uma ou todas as campanhas. Importar sempre cria uma cópia nova com IDs novos.
 

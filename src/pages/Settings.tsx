@@ -6,7 +6,7 @@ import { useCampaign } from '../lib/campaign';
 import { useUI } from '../lib/store';
 import { save } from '../lib/save';
 import { updateCampaign, uid } from '../db/repo';
-import { createBackup, downloadJSON, exportAll, exportCampaign, importFile, restoreBackup, slug } from '../db/io';
+import { createBackup, downloadAll, downloadCampaign, importFile, restoreBackup, slug } from '../db/io';
 import { go } from '../lib/router';
 import { AutoText, Btn } from '../components/ui';
 
@@ -70,8 +70,8 @@ export function SettingsPage() {
         <h2>Exportar e importar</h2>
         <p className="muted small">O arquivo JSON contém tudo (inclusive imagens). Importar sempre cria uma campanha nova: nada é sobrescrito.</p>
         <div className="row gap wrap">
-          <Btn variant="primary" icon={<Download size={16} />} onClick={async () => downloadJSON(await exportCampaign(campaign.id), `${slug(campaign.name)}.json`)}>Exportar esta campanha</Btn>
-          <Btn icon={<HardDrive size={16} />} onClick={async () => downloadJSON(await exportAll(), `grimorio-backup-${new Date().toISOString().slice(0, 10)}.json`)}>Backup de todas as campanhas</Btn>
+          <Btn variant="primary" icon={<Download size={16} />} onClick={() => downloadCampaign(campaign.id, `${slug(campaign.name)}.json`)}>Exportar esta campanha</Btn>
+          <Btn icon={<HardDrive size={16} />} onClick={downloadAll}>Backup de todas as campanhas</Btn>
           <Btn icon={<Upload size={16} />} onClick={() => file.current?.click()}>Importar arquivo</Btn>
           <input ref={file} type="file" accept=".json,application/json" hidden onChange={async (e) => {
             const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;

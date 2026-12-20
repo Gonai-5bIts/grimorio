@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   LayoutDashboard, Network, CalendarDays, Settings, Search, BookOpen, Menu, Check, Loader2, AlertTriangle, ChevronsUpDown,
+  Undo2, Redo2, GanttChart, Swords, Download, X,
 } from 'lucide-react';
+import { redo, undo, useHistory } from '../lib/history';
+import { downloadCampaign, lastExported, slug } from '../db/io';
 import { useCampaign } from '../lib/campaign';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
 import { href, go, useRoute } from '../lib/router';
 import { useUI } from '../lib/store';
+import { save } from '../lib/save';
 
 export function Shell({ children }: { children: ReactNode }) {
   const { campaign, entities, sessions } = useCampaign();
@@ -35,12 +39,14 @@ export function Shell({ children }: { children: ReactNode }) {
         <nav className="nav" aria-label="Seções">
           {item('visao', <LayoutDashboard size={17} />, 'Visão geral')}
           {item('mapa', <Network size={17} />, 'Mapa mental')}
+          {item('linha-do-tempo', <GanttChart size={17} />, 'Linha do tempo')}
           <div className="nav-sep">Biblioteca</div>
           {KIND_ORDER.map((k) => {
             const I = KINDS[k].icon;
             return item(KINDS[k].section, <I size={17} style={{ color: KINDS[k].color }} />, KINDS[k].plural, counts[k]);
           })}
           <div className="nav-sep">Mesa</div>
+          {item('mesa', <Swords size={17} />, 'Modo mesa')}
           {item('sessoes', <CalendarDays size={17} />, 'Sessões', sessions.length)}
           {item('busca', <Search size={17} />, 'Busca')}
           {item('config', <Settings size={17} />, 'Configurações')}
@@ -49,6 +55,7 @@ export function Shell({ children }: { children: ReactNode }) {
       {sidebarOpen && <div className="sidebar-scrim" onClick={() => setSidebarOpen(false)} />}
       <div className="main">
         <Topbar />
+        <ExportReminder />
         <main className="content">{children}</main>
       </div>
     </div>
@@ -97,6 +104,69 @@ function Topbar() {
       </form>
       <span className="grow" />
       <SaveIndicator />
+      <UndoRedo />
     </header>
+  );
+}
+
+const typing = (t: EventTarget | null) => {
+  const el = t as HTMLElement | null;
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+};
+
+function UndoRedo() {
+  const { campaign } = useCampaign();
+  const toast = useUI((s) => s.toast);
+  const h = useHistory(campaign.id);
+  const run = async (which: 'undo' | 'redo') => {
+    const label = await save(() => (which === 'undo' ? undo : redo)(campaign.id));
+    if (label) toast(`${which === 'undo' ? 'Desfeito' : 'Refeito'}: ${label}.`, 'info');
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || typing(e.target)) return; // nos campos, vale o desfazer do próprio texto
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) { e.preventDefault(); run('undo'); }
+      else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); run('redo'); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+  return (
+    <span className="undo-redo">
+      <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={!h.canUndo} onClick={() => run('undo')}
+        aria-label="Desfazer" title={h.canUndo ? `Desfazer ${h.nextUndo} (Ctrl+Z)` : 'Nada para desfazer'}><Undo2 size={16} /></button>
+      <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={!h.canRedo} onClick={() => run('redo')}
+        aria-label="Refazer" title={h.canRedo ? `Refazer ${h.nextRedo} (Ctrl+Y)` : 'Nada para refazer'}><Redo2 size={16} /></button>
+    </span>
+  );
+}
+
+const DAY = 86_400_000;
+/** Os dados só existem neste navegador: lembra de exportar quando houve mudanças
+ *  e a última cópia é antiga (7 dias; 3 se nunca exportou). */
+function ExportReminder() {
+  const { campaign, entities, sessions } = useCampaign();
+  const snoozeKey = `grimorio:lembrete:${campaign.id}`;
+  const [snooze, setSnooze] = useState(() => Number(localStorage.getItem(snoozeKey)) || 0);
+  const [, force] = useState(0);
+  useEffect(() => { setSnooze(Number(localStorage.getItem(snoozeKey)) || 0); }, [snoozeKey]);
+  const exported = lastExported(campaign.id);
+  const lastChange = Math.max(campaign.updatedAt, ...entities.map((e) => e.updatedAt), ...sessions.map((s) => s.updatedAt));
+  const base = exported || campaign.createdAt;
+  const due = Date.now() - base > (exported ? 7 : 3) * DAY && lastChange > exported && entities.length > 0 && Date.now() > snooze;
+  if (!due) return null;
+  const days = Math.floor((Date.now() - base) / DAY);
+  return (
+    <div className="export-reminder" role="status">
+      <Download size={16} />
+      <span className="grow">
+        {exported ? `Última cópia desta campanha foi há ${days} dias.` : 'Esta campanha ainda não tem cópia fora do navegador.'}
+        {' '}Se os dados do site forem limpos, ela se perde.
+      </span>
+      <button type="button" className="btn btn-primary btn-sm" onClick={async () => { await downloadCampaign(campaign.id, `${slug(campaign.name)}.json`); force((n) => n + 1); }}>Exportar agora</button>
+      <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Lembrar daqui a 3 dias" title="Lembrar daqui a 3 dias"
+        onClick={() => { const t = Date.now() + 3 * DAY; localStorage.setItem(snoozeKey, String(t)); setSnooze(t); }}><X size={15} /></button>
+    </div>
   );
 }

@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { BookOpen, Plus, Upload, Download, Trash2, Sparkles } from 'lucide-react';
 import { db } from '../db/db';
 import { createCampaign, deleteCampaign } from '../db/repo';
-import { downloadJSON, exportCampaign, importFile, slug } from '../db/io';
+import { downloadCampaign, importFile, slug } from '../db/io';
 import { createSample } from '../db/sample';
 import { go } from '../lib/router';
 import { useUI } from '../lib/store';
@@ -88,7 +88,7 @@ export function CampaignsPage() {
             </a>
             <div className="campaign-tools">
               <Btn size="sm" variant="ghost" icon={<Download size={14} />} title="Exportar JSON" aria-label={`Exportar ${c.name}`}
-                onClick={async () => downloadJSON(await exportCampaign(c.id), `${slug(c.name)}.json`)} />
+                onClick={() => downloadCampaign(c.id, `${slug(c.name)}.json`)} />
               <Btn size="sm" variant="ghost" icon={<Trash2 size={14} />} title="Excluir campanha" aria-label={`Excluir ${c.name}`}
                 onClick={async () => {
                   const ok = await confirm({
@@ -97,7 +97,7 @@ export function CampaignsPage() {
                     confirmLabel: 'Baixar cópia e excluir', danger: true,
                   });
                   if (!ok) return;
-                  downloadJSON(await exportCampaign(c.id), `${slug(c.name)}-antes-de-excluir.json`);
+                  await downloadCampaign(c.id, `${slug(c.name)}-antes-de-excluir.json`);
                   await save(() => deleteCampaign(c.id));
                   toast('Campanha excluída. A cópia em JSON foi baixada.', 'info');
                 }} />

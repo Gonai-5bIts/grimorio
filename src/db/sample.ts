@@ -1,8 +1,10 @@
+import { withoutHistory } from '../lib/history';
 import { createCampaign, createEntity, createRelationship, createSession, updateEntity } from './repo';
 import { uid } from './repo';
 
 /** Campanha de exemplo, genérica (sem sistema), para explorar o app. */
-export async function createSample() {
+export const createSample = () => withoutHistory(createSampleRaw);
+async function createSampleRaw() {
   const c = await createCampaign('Exemplo: As Cinzas de Valmora', 'Uma cidade portuária esconde um culto que quer reacender um vulcão adormecido.', 'Livre');
   const t = (label: string) => c.relationTypes.find((r) => r.label === label)!.id;
   const E = (kind: Parameters<typeof createEntity>[1], p: Parameters<typeof createEntity>[2]) => createEntity(c.id, kind, p);
