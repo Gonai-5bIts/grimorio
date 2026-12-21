@@ -11,6 +11,7 @@ import { KINDS } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { Btn, KindIcon } from './ui';
 import { HoldBtn } from './motion';
+import { parseNumber } from '../lib/format';
 
 export type MapMode = 'view' | 'pin' | 'measure' | 'scale';
 export interface MapViewerHandle { focusPin: (id: Id) => void }
@@ -262,10 +263,10 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   const sc = map.scale;
   const measureText = (d: number) => (sc && sc.px > 0 ? `${fmtNum((d / sc.px) * sc.units)} ${sc.label}` : `${Math.round(d)} px`);
   const [units, setUnits] = useState(''); const [unitLabel, setUnitLabel] = useState('');
-  useEffect(() => { if (mode === 'scale') { setUnits(sc ? String(sc.units) : ''); setUnitLabel(sc?.label ?? 'km'); } }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (mode === 'scale') { setUnits(sc ? String(sc.units).replace('.', ',') : ''); setUnitLabel(sc?.label ?? 'km'); } }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const saveScale = (ev: React.FormEvent) => {
     ev.preventDefault();
-    const n = Number(units.replace(',', '.'));
+    const n = parseNumber(units);
     if (!(n > 0) || pts.length < 2) { toast('Informe um número maior que zero.', 'error'); return; }
     props.onSaveScale({ px: dist(pts[0], pts[1]), units: n, label: unitLabel.trim() || 'km' });
     setMode('measure');

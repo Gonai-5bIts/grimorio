@@ -1,4 +1,5 @@
 import { CalendarDays, Plus, Star, Clock, NotebookPen, Users } from 'lucide-react';
+import { localDay } from '../lib/format';
 import { useCampaign } from '../lib/campaign';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
 import { useUI } from '../lib/store';
@@ -20,7 +21,7 @@ export function Overview() {
   const recent = [...entities].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8);
   const notes = entities.filter((e) => e.kind === 'note').sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 4);
   const chars = entities.filter((e) => e.kind === 'character').sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   const upcoming = sessions.filter((s) => s.status === 'planned').sort((a, b) => a.date.localeCompare(b.date)).slice(0, 3);
   const favorites = entities.filter((e) => e.favorite).slice(0, 8);
 

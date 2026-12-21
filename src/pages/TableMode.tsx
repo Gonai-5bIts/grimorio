@@ -5,7 +5,7 @@ import { useCampaign } from '../lib/campaign';
 import { KINDS } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { save } from '../lib/save';
-import { createSession, uid, updateSession } from '../db/repo';
+import { createSession, uid, updateSession, type Patch } from '../db/repo';
 import { go, useRoute } from '../lib/router';
 import { searchAll } from '../lib/search';
 import { Avatar, Btn, Empty, KindChip } from '../components/ui';
@@ -47,7 +47,7 @@ export function TableModePage() {
 function Table({ s }: { s: Session }) {
   const d = useCampaign();
   const { openEntity, confirm, toast } = useUI();
-  const up = (patch: Partial<Session>) => save(() => updateSession(s.id, patch));
+  const up = (patch: Patch<Session>) => save(() => updateSession(s.id, patch));
   const [log, setLog] = useState('');
   const [newItem, setNewItem] = useState('');
   const [q, setQ] = useState('');
@@ -60,15 +60,15 @@ function Table({ s }: { s: Session }) {
   const addLog = () => {
     const t = log.trim(); if (!t) return;
     const hh = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-    up({ notes: `${s.notes.trimEnd()}${s.notes.trim() ? '\n' : ''}- [${hh}] ${t}` });
+    up((c) => ({ notes: `${c.notes.trimEnd()}${c.notes.trim() ? '\n' : ''}- [${hh}] ${t}` }));
     setLog('');
   };
   const addItem = () => {
     const t = newItem.trim(); if (!t) return;
-    up({ items: [...s.items, { id: uid(), kind: 'event', text: t, status: 'planned' }] });
+    up((c) => ({ items: [...c.items, { id: uid(), kind: 'event', text: t, status: 'planned' }] }));
     setNewItem('');
   };
-  const toggleScene = (id: string) => up({ linkedIds: s.linkedIds.includes(id) ? s.linkedIds.filter((x) => x !== id) : [...s.linkedIds, id] });
+  const toggleScene = (id: string) => up((c) => ({ linkedIds: c.linkedIds.includes(id) ? c.linkedIds.filter((x) => x !== id) : [...c.linkedIds, id] }));
   const finish = async () => {
     const ok = await confirm({ title: 'Encerrar a sessão?', message: 'Ela fica marcada como jogada. Em seguida você escreve o resumo; o registro ao vivo fica nas anotações.', confirmLabel: 'Encerrar' });
     if (!ok) return;
@@ -104,7 +104,7 @@ function Table({ s }: { s: Session }) {
                 const st = STATUS[i.status]; const I = st.icon;
                 return (
                   <li key={i.id} className={`check-item st-${i.status}`}>
-                    <button type="button" className="status-btn" onClick={() => up({ items: s.items.map((x) => (x.id === i.id ? { ...x, status: st.next } : x)) })}
+                    <button type="button" className="status-btn" onClick={() => up((c) => ({ items: c.items.map((x) => (x.id === i.id ? { ...x, status: st.next } : x)) }))}
                       aria-label={`${i.text || 'Item'}: ${st.label}. Mudar`} title={`${st.label} — clique para mudar`}><I size={15} /><span>{st.label}</span></button>
                     <span className="grow check-text">{i.text || <em className="muted">sem descrição</em>}</span>
                   </li>

@@ -7,9 +7,9 @@ import { useCampaign, connectionsOf, ancestry, useLinkSuggest, type Connection }
 import { secretsOf } from '../lib/links';
 import { KINDS } from '../lib/kinds';
 import { useUI } from '../lib/store';
-import { save } from '../lib/save';
+import { flushPending, save } from '../lib/save';
 import {
-  createEntity, createRelationship, deleteEntity, deleteRelationship, renameLinks, updateEntity, uid,
+  createEntity, createRelationship, deleteEntity, deleteRelationship, renameLinks, updateEntity, uid, type Patch,
 } from '../db/repo';
 import { go } from '../lib/router';
 import { createBackup } from '../db/io';
@@ -56,7 +56,7 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
   const d = useCampaign();
   const { openEntity, toast } = useUI();
   const def = KINDS[e.kind];
-  const up = (patch: Partial<Entity>) => save(() => updateEntity(e.id, patch));
+  const up = (patch: Patch<Entity>) => save(() => updateEntity(e.id, patch));
   const [preview, setPreview] = useState(e.kind === 'note' && !!e.content);
   const [showSecret, setShowSecret] = useState(true);
 
@@ -69,21 +69,35 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
   // Renomeou? Os [[links]] para o nome antigo passam a usar o novo. Espera o nome
   // parar de mudar (ou a ficha fechar) para não seguir cada letra digitada.
   const baseName = useRef(e.name);
-  const curName = useRef(e.name);
-  curName.current = e.name;
-  const syncLinks = useRef(() => {});
-  syncLinks.current = () => {
-    const old = baseName.current; const nw = curName.current;
+  const typed = useRef<string | null>(null); // nome já mandado gravar, mas que ainda não voltou do banco
+  const nameSaved = useRef<Promise<unknown>>(Promise.resolve());
+  const commitName = (raw: string) => {
+    const name = raw.trim() || 'Sem nome';
+    typed.current = name;
+    nameSaved.current = up({ name });
+  };
+  const syncLinks = useRef<(closing?: boolean) => Promise<void>>(async () => {});
+  syncLinks.current = async (closing) => {
+    const old = baseName.current; const nw = typed.current ?? e.name;
     if (old === nw) return;
     baseName.current = nw;
-    void save(() => renameLinks(e.id, old, nw)).then((n) => { if (n) toast(`${n} texto(s) que citavam "${old}" atualizados.`, 'info'); });
+    await nameSaved.current;
+    const n = await save(() => renameLinks(e.id, old, nw));
+    if (n) toast(`${n} texto(s) que citavam "${old}" atualizados.`, 'info');
+    if (n == null) {
+      // nome de outro elemento (ou falha): os links seguem no nome antigo até haver um nome só deste
+      if (baseName.current === nw) baseName.current = old;
+      if (closing && n === null) toast(`Já existe outro "${nw}". Textos que citam "${old}" não foram alterados.`, 'info');
+    }
   };
   useEffect(() => {
+    if (typed.current === e.name) typed.current = null;
     if (e.name === baseName.current) return;
-    const t = setTimeout(() => syncLinks.current(), 1500);
+    const t = setTimeout(() => void syncLinks.current(), 1500);
     return () => clearTimeout(t);
   }, [e.name]);
-  useEffect(() => () => syncLinks.current(), []);
+  // ao fechar, grava antes o que ainda estava esperando (senão o nome novo não seria visto aqui)
+  useEffect(() => () => { flushPending(`${e.id}:`); void syncLinks.current(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const remove = async () => {
     await createBackup(e.campaignId, `Antes de excluir ${e.name}`);
@@ -123,7 +137,7 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
         <div className="sheet-head">
           {e.kind !== 'note' && <ImagePicker e={e} onChange={(image) => up({ image })} onError={(m) => toast(m, 'error')} />}
           <div className="grow">
-            <AutoText value={e.name} saveKey={`${e.id}:name`} onCommit={(name) => up({ name: name.trim() || 'Sem nome' })}
+            <AutoText value={e.name} saveKey={`${e.id}:name`} onCommit={commitName}
               inputClass="title-input" placeholder="Nome" autoFocus={e.name.endsWith('sem nome')} />
             <CategoryInput e={e} onCommit={(category) => up({ category })} />
           </div>
@@ -161,11 +175,11 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
             )}
             {def.fields.map((f) => f.ref
               ? <SelectField key={f.key} label={f.label} value={e.fields[f.key] ?? ''}
-                  onChange={(v) => up({ fields: { ...e.fields, [f.key]: v } })}
+                  onChange={(v) => up((c) => ({ fields: { ...c.fields, [f.key]: v } }))}
                   options={[{ value: '', label: '— nenhum —' }, ...d.entities.filter((x) => x.kind === f.ref && x.id !== e.id).map((x) => ({ value: x.id, label: x.name }))]} />
               : <AutoText key={f.key} label={f.label} multiline={f.multiline} rows={2} value={e.fields[f.key] ?? ''}
                   className={f.multiline ? 'span2' : ''} saveKey={`${e.id}:f:${f.key}`}
-                  onCommit={(v) => up({ fields: { ...e.fields, [f.key]: v } })} />)}
+                  onCommit={(v) => up((c) => ({ fields: { ...c.fields, [f.key]: v } }))} />)}
           </section>
         )}
 
@@ -241,14 +255,16 @@ function MentionedIn({ e }: { e: Entity }) {
   );
 }
 
-function SecretList({ e, up, suggest }: { e: Entity; up: (p: Partial<Entity>) => void; suggest: (q: string) => string[] }) {
+function SecretList({ e, up, suggest }: { e: Entity; up: (p: Patch<Entity>) => void; suggest: (q: string) => string[] }) {
   const d = useCampaign();
   const { openEntity } = useUI();
   const [picking, setPicking] = useState<Id | null>(null);
   const list = secretsOf(e);
-  const set = (id: Id, patch: Partial<SecretItem>) => up({ secrets: list.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
+  const edit = (fn: (cur: SecretItem[]) => SecretItem[]) => up((c) => ({ secrets: fn(secretsOf(c)) }));
+  const set = (id: Id, patch: Partial<SecretItem>) => edit((cur) => cur.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  const setClues = (id: Id, fn: (ids: Id[]) => Id[]) => edit((cur) => cur.map((x) => (x.id === id ? { ...x, clueIds: fn(x.clueIds) } : x)));
   const lastPlayed = [...d.sessions].filter((s) => s.status === 'done').sort((a, b) => b.number - a.number)[0];
-  const add = () => up({ secrets: [...list, { id: uid(), text: '', clueIds: [], revealed: false, revealedIn: null }] });
+  const add = () => edit((cur) => [...cur, { id: uid(), text: '', clueIds: [], revealed: false, revealedIn: null }]);
   return (
     <div className="secret-list">
       <div className="block-head">
@@ -269,7 +285,7 @@ function SecretList({ e, up, suggest }: { e: Entity; up: (p: Partial<Entity>) =>
                   onClick={() => set(x.id, { revealed: !x.revealed, revealedIn: !x.revealed ? lastPlayed?.id ?? null : null })}
                   title={x.revealed ? 'Revelado aos jogadores. Clique para desfazer' : 'Marcar como revelado'}>{x.revealed ? 'Revelado' : 'Oculto'}</Btn>
                 <Btn size="sm" variant="ghost" icon={<X size={14} />} aria-label="Remover segredo" title="Remover segredo"
-                  onClick={() => up({ secrets: list.filter((y) => y.id !== x.id) })} />
+                  onClick={() => edit((cur) => cur.filter((y) => y.id !== x.id))} />
               </div>
               <div className="clue-row">
                 <span className={`clue-count ${low ? 'low' : ''}`} title={low ? `A regra das ${CLUES_GOAL} pistas sugere pelo menos ${CLUES_GOAL}` : undefined}>
@@ -279,7 +295,7 @@ function SecretList({ e, up, suggest }: { e: Entity; up: (p: Partial<Entity>) =>
                   <span key={c.id} className="linked-chip">
                     <button type="button" onClick={() => openEntity(c.id)}><Avatar e={c} size={18} />{c.name}</button>
                     <button type="button" className="x" aria-label={`Remover pista ${c.name}`} title="Remover pista"
-                      onClick={() => set(x.id, { clueIds: x.clueIds.filter((y) => y !== c.id) })}><X size={11} /></button>
+                      onClick={() => setClues(x.id, (ids) => ids.filter((y) => y !== c.id))}><X size={11} /></button>
                   </span>
                 ))}
                 <Btn size="sm" variant="ghost" icon={picking === x.id ? <X size={13} /> : <Plus size={13} />} onClick={() => setPicking(picking === x.id ? null : x.id)}>
@@ -292,7 +308,7 @@ function SecretList({ e, up, suggest }: { e: Entity; up: (p: Partial<Entity>) =>
                   </select>
                 )}
               </div>
-              {picking === x.id && <EntityPicker exclude={[e.id, ...x.clueIds]} onPick={(c) => set(x.id, { clueIds: [...x.clueIds, c.id] })} />}
+              {picking === x.id && <EntityPicker exclude={[e.id, ...x.clueIds]} onPick={(c) => setClues(x.id, (ids) => (ids.includes(c.id) ? ids : [...ids, c.id]))} />}
             </li>
           );
         })}
@@ -304,25 +320,24 @@ function SecretList({ e, up, suggest }: { e: Entity; up: (p: Partial<Entity>) =>
 function CategoryInput({ e, onCommit }: { e: Entity; onCommit: (v: string) => void }) {
   const listId = `cat-${e.id}`;
   const d = useCampaign();
-  const used = [...new Set([...KINDS[e.kind].categories, ...d.entities.filter((x) => x.kind === e.kind).map((x) => x.category).filter(Boolean)])];
+  const used = [...new Set([...KINDS[e.kind].categories, ...d.entities.filter((x) => x.kind === e.kind && x.id !== e.id).map((x) => x.category).filter(Boolean)])];
   return (
     <div className="cat-wrap">
-      <input className="input cat-input" list={listId} defaultValue={e.category} key={e.category} aria-label="Categoria"
-        placeholder="Categoria" onBlur={(ev) => ev.target.value !== e.category && onCommit(ev.target.value.trim())}
-        onKeyDown={(ev) => ev.key === 'Enter' && (ev.target as HTMLInputElement).blur()} />
+      <AutoText value={e.category} saveKey={`${e.id}:cat`} onCommit={(v) => onCommit(v.trim())} list={listId}
+        inputClass="cat-input" ariaLabel="Categoria" placeholder="Categoria" />
       <datalist id={listId}>{used.map((c) => <option key={c} value={c} />)}</datalist>
     </div>
   );
 }
 
-function CustomFields({ e, up }: { e: Entity; up: (p: Partial<Entity>) => void }) {
+function CustomFields({ e, up }: { e: Entity; up: (p: Patch<Entity>) => void }) {
   const set = (id: Id, patch: Partial<Entity['customFields'][number]>) =>
-    up({ customFields: e.customFields.map((f) => (f.id === id ? { ...f, ...patch } : f)) });
+    up((c) => ({ customFields: c.customFields.map((f) => (f.id === id ? { ...f, ...patch } : f)) }));
   return (
     <section className="block">
       <div className="block-head">
         <h4>Campos personalizados</h4>
-        <Btn size="sm" variant="ghost" icon={<Plus size={14} />} onClick={() => up({ customFields: [...e.customFields, { id: uid(), label: 'Novo campo', value: '' }] })}>Campo</Btn>
+        <Btn size="sm" variant="ghost" icon={<Plus size={14} />} onClick={() => up((c) => ({ customFields: [...c.customFields, { id: uid(), label: 'Novo campo', value: '' }] }))}>Campo</Btn>
       </div>
       {e.customFields.length === 0 && <p className="muted small">Ex.: Classe, Nível, Alinhamento, Lealdade… cada sistema tem os seus.</p>}
       {e.customFields.map((f) => (
@@ -332,7 +347,7 @@ function CustomFields({ e, up }: { e: Entity; up: (p: Partial<Entity>) => void }
           <Btn size="sm" variant="ghost" icon={<Lock size={14} />} aria-pressed={!!f.secret} title={f.secret ? 'Secreto (só o mestre)' : 'Marcar como secreto'}
             aria-label="Alternar segredo" onClick={() => set(f.id, { secret: !f.secret })} className={f.secret ? 'on' : ''} />
           <Btn size="sm" variant="ghost" icon={<X size={14} />} aria-label="Remover campo" title="Remover campo"
-            onClick={() => up({ customFields: e.customFields.filter((x) => x.id !== f.id) })} />
+            onClick={() => up((c) => ({ customFields: c.customFields.filter((x) => x.id !== f.id) }))} />
         </div>
       ))}
     </section>

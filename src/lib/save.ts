@@ -47,16 +47,19 @@ export function debounced(key: string, run: () => void, ms = 450) {
   useUI.getState().setSaveState('saving');
 }
 
-export function flushPending() {
-  pending.forEach(({ timer, run }) => { clearTimeout(timer); run(); });
-  pending.clear();
+/** Grava já o que está esperando. Com `prefix`, só as chaves que começam por ele (ex.: uma ficha). */
+export function flushPending(prefix = '') {
+  for (const [key, { timer, run }] of [...pending]) {
+    if (!key.startsWith(prefix)) continue;
+    clearTimeout(timer); pending.delete(key); run();
+  }
 }
 
 export const hasPending = () => pending.size > 0 || inflight > 0;
 
 if (typeof window !== 'undefined') { // (testes rodam sem navegador)
   window.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushPending(); });
-  window.addEventListener('pagehide', flushPending);
+  window.addEventListener('pagehide', () => flushPending());
   window.addEventListener('beforeunload', (e) => {
     // também avisa se a última gravação falhou: fechar agora perderia a alteração
     if (hasPending() || useUI.getState().saveState === 'error') { flushPending(); e.preventDefault(); }

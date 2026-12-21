@@ -41,14 +41,14 @@ export function SettingsPage() {
       <section className="panel">
         <div className="block-head">
           <h2>Tipos de relacionamento</h2>
-          <Btn size="sm" icon={<Plus size={14} />} onClick={() => up({ relationTypes: [...types, { id: uid(), label: 'novo tipo', color: '#a8a296' }] })}>Tipo</Btn>
+          <Btn size="sm" icon={<Plus size={14} />} onClick={() => up((c) => ({ relationTypes: [...c.relationTypes, { id: uid(), label: 'novo tipo', color: '#a8a296' }] }))}>Tipo</Btn>
         </div>
         <p className="muted small">Aparecem ao conectar elementos e colorem as linhas do mapa. Qualquer conexão também aceita um rótulo livre.</p>
         <ul className="reltypes">
           {types.map((t) => (
             <li key={t.id}>
-              <input type="color" value={t.color} aria-label={`Cor de ${t.label}`} onChange={(e) => up({ relationTypes: types.map((x) => (x.id === t.id ? { ...x, color: e.target.value } : x)) })} />
-              <AutoText value={t.label} saveKey={`rt:${t.id}`} className="grow" onCommit={(label) => up({ relationTypes: types.map((x) => (x.id === t.id ? { ...x, label } : x)) })} />
+              <input type="color" value={t.color} aria-label={`Cor de ${t.label}`} onChange={(e) => { const color = e.target.value; up((c) => ({ relationTypes: c.relationTypes.map((x) => (x.id === t.id ? { ...x, color } : x)) })); }} />
+              <AutoText value={t.label} saveKey={`rt:${t.id}`} className="grow" onCommit={(label) => up((c) => ({ relationTypes: c.relationTypes.map((x) => (x.id === t.id ? { ...x, label } : x)) }))} />
               <span className="muted small">{usage(t.id)} em uso</span>
               <HoldBtn size="sm" variant="ghost" icon={<X size={14} />} aria-label={`Remover tipo ${t.label} (segure)`} title="Remover tipo"
                 hint={usage(t.id) ? `Segure para remover "${t.label}". As ${usage(t.id)} conexões que o usam continuam, com o texto "${t.label}" como rótulo livre.` : `Segure para remover "${t.label}".`}
@@ -57,7 +57,7 @@ export function SettingsPage() {
                     await db.transaction('rw', [db.relationships, db.campaigns], async () => {
                       await db.relationships.where('campaignId').equals(campaign.id).filter((r) => r.typeId === t.id)
                         .modify((r) => { r.label = r.label || t.label; r.typeId = null; });
-                      await updateCampaign(campaign.id, { relationTypes: types.filter((x) => x.id !== t.id) });
+                      await updateCampaign(campaign.id, (c) => ({ relationTypes: c.relationTypes.filter((x) => x.id !== t.id) }));
                     });
                   });
                 }} />

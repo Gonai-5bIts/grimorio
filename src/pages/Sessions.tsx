@@ -6,7 +6,7 @@ import type { ItemStatus, Session, SessionItem } from '../db/types';
 import { useCampaign, useLinkSuggest } from '../lib/campaign';
 import { useUI } from '../lib/store';
 import { save } from '../lib/save';
-import { createSession, deleteSession, updateSession, uid } from '../db/repo';
+import { createSession, deleteSession, updateSession, uid, type Patch } from '../db/repo';
 import { go, href, useRoute } from '../lib/router';
 import { AutoText, Avatar, Btn, Empty } from '../components/ui';
 import { EntityPicker } from '../components/EntityPicker';
@@ -67,20 +67,23 @@ function SessionEditor({ s }: { s: Session }) {
   const d = useCampaign();
   const { openEntity, toast } = useUI();
   const [linking, setLinking] = useState(false);
-  const up = (patch: Partial<Session>) => save(() => updateSession(s.id, patch));
+  const up = (patch: Patch<Session>) => save(() => updateSession(s.id, patch));
   const suggest = useLinkSuggest();
   const prev = d.sessions.filter((x) => x.number < s.number).sort((a, b) => b.number - a.number)[0];
   const linked = s.linkedIds.map((id) => d.byId.get(id)).filter(Boolean) as NonNullable<ReturnType<typeof d.byId.get>>[];
 
-  const setItem = (id: string, patch: Partial<SessionItem>) => up({ items: s.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) });
-  const addItem = (kind: SessionItem['kind']) => up({ items: [...s.items, { id: uid(), kind, text: '', status: 'planned' }] });
+  const setItem = (id: string, patch: Partial<SessionItem>) => up((c) => ({ items: c.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) }));
+  const addItem = (kind: SessionItem['kind']) => up((c) => ({ items: [...c.items, { id: uid(), kind, text: '', status: 'planned' }] }));
 
   const carry = () => {
     if (!prev) return;
     const pending = prev.items.filter((i) => i.status !== 'done' && !s.items.some((x) => x.text === i.text));
     const links = prev.linkedIds.filter((id) => !s.linkedIds.includes(id));
     if (!pending.length && !links.length) { toast('Nada pendente na sessão anterior.', 'info'); return; }
-    up({ items: [...s.items, ...pending.map((i) => ({ ...i, id: uid(), status: 'planned' as const }))], linkedIds: [...s.linkedIds, ...links] });
+    up((c) => ({
+      items: [...c.items, ...pending.map((i) => ({ ...i, id: uid(), status: 'planned' as const }))],
+      linkedIds: [...new Set([...c.linkedIds, ...links])],
+    }));
     toast(`${pending.length} item(ns) e ${links.length} vínculo(s) trazidos da sessão ${prev.number}.`);
   };
 
@@ -107,7 +110,7 @@ function SessionEditor({ s }: { s: Session }) {
                   <I size={15} /><span>{st.label}</span>
                 </button>
                 <AutoText value={i.text} saveKey={`${s.id}:item:${i.id}`} onCommit={(text) => setItem(i.id, { text })} className="grow" placeholder="Descreva…" autoFocus={!i.text} />
-                <Btn size="sm" variant="ghost" icon={<X size={14} />} aria-label="Remover item" title="Remover" onClick={() => up({ items: s.items.filter((x) => x.id !== i.id) })} />
+                <Btn size="sm" variant="ghost" icon={<X size={14} />} aria-label="Remover item" title="Remover" onClick={() => up((c) => ({ items: c.items.filter((x) => x.id !== i.id) }))} />
               </li>
             );
           })}
@@ -156,13 +159,13 @@ function SessionEditor({ s }: { s: Session }) {
                 <h4><Link2 size={14} /> Personagens, locais e notas</h4>
                 <Btn size="sm" variant={linking ? 'ghost' : 'subtle'} icon={linking ? <X size={14} /> : <Plus size={14} />} onClick={() => setLinking(!linking)}>{linking ? 'Fechar' : 'Vincular'}</Btn>
               </div>
-              {linking && <EntityPicker exclude={s.linkedIds} onPick={(e) => up({ linkedIds: [...s.linkedIds, e.id] })} />}
+              {linking && <EntityPicker exclude={s.linkedIds} onPick={(e) => up((c) => ({ linkedIds: [...new Set([...c.linkedIds, e.id])] }))} />}
               {linked.length ? (
                 <ul className="linked-chips">
                   {linked.map((e) => (
                     <li key={e.id} className="linked-chip">
                       <button type="button" onClick={() => openEntity(e.id)}><Avatar e={e} size={22} />{e.name}</button>
-                      <button type="button" className="x" aria-label={`Desvincular ${e.name}`} title="Desvincular" onClick={() => up({ linkedIds: s.linkedIds.filter((x) => x !== e.id) })}><X size={12} /></button>
+                      <button type="button" className="x" aria-label={`Desvincular ${e.name}`} title="Desvincular" onClick={() => up((c) => ({ linkedIds: c.linkedIds.filter((x) => x !== e.id) }))}><X size={12} /></button>
                     </li>
                   ))}
                 </ul>

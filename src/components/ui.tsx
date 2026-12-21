@@ -62,11 +62,11 @@ export function Avatar({ e, size = 40 }: { e: Pick<Entity, 'kind' | 'image' | 'n
 /** Campo de texto com salvamento automático (debounce + ao sair do campo).
  *  Com `suggest`, digitar "[[" abre a lista de elementos para criar um link. */
 export function AutoText({
-  value, onCommit, saveKey, multiline, label, placeholder, className = '', rows = 3, autoFocus, inputClass = '', suggest, ariaLabel,
+  value, onCommit, saveKey, multiline, label, placeholder, className = '', rows = 3, autoFocus, inputClass = '', suggest, ariaLabel, list,
 }: {
   value: string; onCommit: (v: string) => void; saveKey: string; multiline?: boolean; label?: string;
   placeholder?: string; className?: string; rows?: number; autoFocus?: boolean; inputClass?: string;
-  suggest?: (q: string) => string[]; ariaLabel?: string;
+  suggest?: (q: string) => string[]; ariaLabel?: string; list?: string;
 }) {
   const [v, setV] = useState(value);
   const focused = useRef(false);
@@ -123,7 +123,7 @@ export function AutoText({
     <div className={`field ${className}`}>
       {label && <label htmlFor={id}>{label}</label>}
       <div className="autotext-wrap">
-        {multiline ? <textarea ref={el} rows={rows} {...common} /> : <input ref={el} {...common} />}
+        {multiline ? <textarea ref={el} rows={rows} {...common} /> : <input ref={el} list={list} {...common} />}
         {sug && (
           <ul className="link-suggest" id={listId} role="listbox" aria-label="Elementos para citar">
             {sug.items.map((n, i) => (

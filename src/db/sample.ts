@@ -1,5 +1,6 @@
 import { withoutHistory } from '../lib/history';
 import { createCampaign, createEntity, createRelationship, createSession, updateEntity } from './repo';
+import { localDay } from '../lib/format';
 import { uid } from './repo';
 
 /** Campanha de exemplo, genérica (sem sistema), para explorar o app. */
@@ -32,7 +33,7 @@ async function createSampleRaw() {
   await createRelationship(c.id, nota.id, lira.id, null, 'sobre');
 
   await createSession(c.id, {
-    title: 'Chegada a Valmora', date: new Date().toISOString().slice(0, 10), status: 'done',
+    title: 'Chegada a Valmora', date: localDay(), status: 'done',
     summary: 'O grupo desembarcou, conheceu Miko e brigou no Arpão Quebrado.',
     items: [
       { id: uid(), kind: 'objective', text: 'Apresentar Doran', status: 'done' },
@@ -41,7 +42,7 @@ async function createSampleRaw() {
     linkedIds: [valmora.id, miko.id, taverna.id],
   });
   await createSession(c.id, {
-    title: 'Sombras nas docas', date: new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10),
+    title: 'Sombras nas docas', date: localDay(new Date(Date.now() + 7 * 864e5)),
     prep: 'Preparar mapa das docas. Miko some se ninguém a protegeu.',
     items: [
       { id: uid(), kind: 'objective', text: 'Revelar o símbolo da chama', status: 'planned' },

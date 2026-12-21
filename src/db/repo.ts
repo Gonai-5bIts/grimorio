@@ -6,9 +6,15 @@ import type {
 import { DEFAULT_RELATION_TYPES, KINDS } from '../lib/kinds';
 import { renameInText, secretsOf } from '../lib/links';
 import { norm } from '../lib/search';
+import { localDay } from '../lib/format';
 
 export const uid = (): Id => crypto.randomUUID();
 const now = () => Date.now();
+
+/** Alteração pronta ou calculada sobre o registro atual do banco. Use a função para listas e
+ *  objetos (segredos, itens, campos): a gravação com atraso não pode partir de uma cópia antiga. */
+export type Patch<T> = Partial<T> | ((cur: T) => Partial<T>);
+const resolvePatch = <T>(patch: Patch<T>, cur: T): Partial<T> => (typeof patch === 'function' ? patch(cur) : patch);
 
 const touchCampaign = (campaignId: Id) =>
   db.campaigns.update(campaignId, { updatedAt: now() });
@@ -24,8 +30,11 @@ export async function createCampaign(name: string, description = '', system = ''
   return c;
 }
 
-export const updateCampaign = (id: Id, patch: Partial<Campaign>) =>
-  db.campaigns.update(id, { ...patch, updatedAt: now() });
+export const updateCampaign = (id: Id, patch: Patch<Campaign>) =>
+  db.transaction('rw', db.campaigns, async () => {
+    const c = await db.campaigns.get(id);
+    if (c) await db.campaigns.update(id, { ...resolvePatch(patch, c), updatedAt: now() });
+  });
 
 export const deleteCampaign = (id: Id) => withoutHistory(() => deleteCampaignRaw(id));
 async function deleteCampaignRaw(id: Id) {
@@ -60,18 +69,20 @@ export async function createEntity(campaignId: Id, kind: EntityKind, patch: Part
   return e;
 }
 
-export async function updateEntity(id: Id, patch: Partial<Entity>) {
-  const e = await db.entities.get(id);
-  if (!e) return;
-  // evita ciclos na hierarquia
-  if (patch.parentId && (await isDescendant(patch.parentId, id))) {
-    throw new Error('Um local não pode ficar dentro de si mesmo ou de um sublocal seu.');
-  }
-  const { image, ...rest } = patch;
-  if (image !== undefined) await writeImage(e, image);
-  await db.entities.update(id, { ...rest, updatedAt: now() });
-  await touchCampaign(e.campaignId);
-}
+export const updateEntity = (id: Id, change: Patch<Entity>) =>
+  db.transaction('rw', [db.entities, db.images, db.campaigns], async () => {
+    const e = await db.entities.get(id);
+    if (!e) return;
+    const patch = resolvePatch(change, e);
+    // evita ciclos na hierarquia
+    if (patch.parentId && (await isDescendant(patch.parentId, id))) {
+      throw new Error('Um local não pode ficar dentro de si mesmo ou de um sublocal seu.');
+    }
+    const { image, ...rest } = patch;
+    if (image !== undefined) await writeImage(e, image);
+    await db.entities.update(id, { ...rest, updatedAt: now() });
+    await touchCampaign(e.campaignId);
+  });
 
 /** Imagens ficam em tabela própria (ver db.ts, versão 2). */
 async function writeImage(e: Pick<Entity, 'id' | 'campaignId'>, data: string) {
@@ -82,14 +93,17 @@ async function writeImage(e: Pick<Entity, 'id' | 'campaignId'>, data: string) {
 /**
  * Depois de renomear um elemento, atualiza os [[links]] que citavam o nome antigo.
  * Se outro elemento ainda usa o nome antigo, os links continuam valendo para ele: nada muda.
+ * Se outro já usa o nome NOVO, também nada muda (os links iriam para o elemento errado) e retorna null.
  */
-export async function renameLinks(id: Id, oldName: string, newName: string): Promise<number> {
+export async function renameLinks(id: Id, oldName: string, newName: string): Promise<number | null> {
   const e = await db.entities.get(id);
   if (!e || norm(oldName.trim()) === norm(newName.trim())) return 0;
   let changed = 0;
+  let taken = false;
   await db.transaction('rw', [db.entities, db.sessions, db.campaigns], async () => {
     const all = await db.entities.where('campaignId').equals(e.campaignId).toArray();
     if (all.some((o) => o.id !== id && norm(o.name.trim()) === norm(oldName.trim()))) return;
+    if (all.some((o) => o.id !== id && norm(o.name.trim()) === norm(newName.trim()))) { taken = true; return; }
     const fix = (t: string) => renameInText(t, oldName, newName);
     for (const o of all) {
       const refs = new Set(KINDS[o.kind].fields.filter((f) => f.ref).map((f) => f.key));
@@ -113,7 +127,7 @@ export async function renameLinks(id: Id, oldName: string, newName: string): Pro
       }
     }
   });
-  return changed;
+  return taken ? null : changed;
 }
 
 /** posição no mapa: não conta como "modificação" na atividade recente */
@@ -192,7 +206,7 @@ export async function createSession(campaignId: Id, patch: Partial<Session> = {}
   const number = last.reduce((m, s) => Math.max(m, s.number), 0) + 1;
   const s: Session = {
     id: uid(), campaignId, number, title: `Sessão ${number}`,
-    date: new Date().toISOString().slice(0, 10), status: 'planned', items: [],
+    date: localDay(), status: 'planned', items: [],
     prep: '', notes: '', summary: '', highlights: '', linkedIds: [],
     createdAt: now(), updatedAt: now(), ...patch,
   };
@@ -201,11 +215,13 @@ export async function createSession(campaignId: Id, patch: Partial<Session> = {}
   return s;
 }
 
-export async function updateSession(id: Id, patch: Partial<Session>) {
-  await db.sessions.update(id, { ...patch, updatedAt: now() });
-  const s = await db.sessions.get(id);
-  if (s) await touchCampaign(s.campaignId);
-}
+export const updateSession = (id: Id, patch: Patch<Session>) =>
+  db.transaction('rw', [db.sessions, db.campaigns], async () => {
+    const s = await db.sessions.get(id);
+    if (!s) return;
+    await db.sessions.update(id, { ...resolvePatch(patch, s), updatedAt: now() });
+    await touchCampaign(s.campaignId);
+  });
 
 /** Exclui a sessão; segredos revelados nela continuam revelados, só perdem a data. */
 export async function deleteSession(id: Id) {

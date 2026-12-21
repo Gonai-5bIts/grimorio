@@ -1,13 +1,14 @@
 import { db } from './db';
 import { safeUrl, uid } from './repo';
 import {
-  EXPORT_FORMAT, EXPORT_VERSION, type Campaign, type CampaignExport, type CampaignMap, type MapImage, type Entity, type EntityImage, type Id,
+  EXPORT_FORMAT, EXPORT_VERSION, type Backup, type Campaign, type CampaignExport, type CampaignMap, type MapImage, type Entity, type EntityImage, type Id,
   type Relationship, type Session,
 } from './types';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
 import { withoutHistory } from '../lib/history';
 import { secretsOf } from '../lib/links';
 import { isQuotaError } from '../lib/save';
+import { localDay } from '../lib/format';
 
 export async function exportCampaign(campaignId: Id): Promise<CampaignExport> {
   const campaign = await db.campaigns.get(campaignId);
@@ -169,9 +170,10 @@ async function importCampaignRaw(raw: unknown, nameSuffix: string): Promise<Id> 
   const m = (id: Id | null | undefined) => (id ? map.get(id) ?? null : null);
   const campaignId = uid();
   data.entities.forEach((e) => map.set(e.id, uid()));
-  const entIds = new Map(map); // só ids de elementos (mapas apontam para eles)
+  // tipos de conexão têm mapa próprio: num arquivo de fora, um tipo e um elemento podem ter o mesmo id
+  const typeIds = new Map<Id, Id>();
   const relTypes = data.campaign.relationTypes.map((t) => {
-    const nid = uid(); map.set(t.id, nid); return { ...t, id: nid };
+    const nid = uid(); typeIds.set(t.id, nid); return { ...t, id: nid };
   });
 
   const sessionIds = new Map<Id, Id>(data.sessions.map((s) => [s.id, uid()]));
@@ -193,16 +195,16 @@ async function importCampaignRaw(raw: unknown, nameSuffix: string): Promise<Id> 
     const id = mapIds.get(x.id)!;
     if (x.image) mapImages.push({ id, campaignId, data: x.image, updatedAt: x.updatedAt });
     return {
-      ...x, id, campaignId, image: '', locationId: x.locationId ? entIds.get(x.locationId) ?? null : null,
+      ...x, id, campaignId, image: '', locationId: m(x.locationId),
       pins: x.pins.map((p) => ({
-        ...p, id: uid(), entityId: p.entityId ? entIds.get(p.entityId) ?? null : null,
+        ...p, id: uid(), entityId: m(p.entityId),
         mapId: p.mapId ? mapIds.get(p.mapId) ?? null : null,
       })),
     };
   });
   const relationships = data.relationships
     .filter((r) => map.has(r.sourceId) && map.has(r.targetId))
-    .map((r) => ({ ...r, id: uid(), campaignId, sourceId: map.get(r.sourceId)!, targetId: map.get(r.targetId)!, typeId: m(r.typeId) }));
+    .map((r) => ({ ...r, id: uid(), campaignId, sourceId: map.get(r.sourceId)!, targetId: map.get(r.targetId)!, typeId: r.typeId ? typeIds.get(r.typeId) ?? null : null }));
   const sessions = data.sessions.map((s) => ({
     ...s, id: sessionIds.get(s.id)!, campaignId,
     linkedIds: s.linkedIds.map((x) => map.get(x)).filter(Boolean) as Id[],
@@ -267,19 +269,40 @@ export async function createBackup(campaignId: Id, label = 'Automático') {
   try {
     await db.backups.add(backup);
   } catch (err) {
-    if (!isQuotaError(err) || !list.length) throw err;
-    // sem espaço: abre lugar apagando os backups antigos desta campanha e tenta de novo
-    await db.backups.bulkDelete(list.map((b) => b.id));
-    await db.backups.add(backup);
+    if (!isQuotaError(err)) throw err;
+    // sem espaço: abre lugar um backup por vez, do menos importante ao mais, e nunca apaga o mais novo
+    const keep = pinnedBackups(list);
+    const spare = list.slice(0, -1).sort((a, b) => Number(keep.has(a.id)) - Number(keep.has(b.id)) || a.createdAt - b.createdAt);
+    let saved = false;
+    for (const old of spare) {
+      await db.backups.delete(old.id);
+      try { await db.backups.add(backup); saved = true; break; } catch (e) { if (!isQuotaError(e)) throw e; }
+    }
+    if (!saved) throw err;
   }
   await pruneBackups(campaignId);
 }
 
-/** Mantém os mais novos dentro do limite de quantidade e de espaço (o mais novo fica sempre). */
+/** Os que os automáticos não podem expulsar: o último feito à mão e o último antes de uma exclusão. */
+function pinnedBackups(list: Backup[]): Set<Id> {
+  const newest = (ok: (b: Backup) => boolean) => list.filter(ok).reduce<Backup | null>((m, b) => (!m || b.createdAt >= m.createdAt ? b : m), null);
+  const pins = [newest((b) => b.label === 'Manual'), newest((b) => b.label.startsWith('Antes de excluir'))];
+  return new Set(pins.filter((b) => !!b).map((b) => b!.id));
+}
+
+/** Mantém os mais novos dentro do limite de quantidade e de espaço. O mais novo e os de pinnedBackups ficam sempre. */
 async function pruneBackups(campaignId: Id) {
   const all = (await db.backups.where('campaignId').equals(campaignId).sortBy('createdAt')).reverse();
-  let total = 0;
-  const drop = all.filter((b, i) => { total += b.data.length; return i > 0 && (i >= MAX_BACKUPS || total > MAX_BACKUP_CHARS); });
+  const keep = pinnedBackups(all);
+  if (all.length) keep.add(all[0].id);
+  // os protegidos ocupam o espaço primeiro; o resto entra do mais novo ao mais velho, enquanto couber
+  let total = all.reduce((s, b) => s + (keep.has(b.id) ? b.data.length : 0), 0);
+  let count = keep.size;
+  const drop = all.filter((b) => {
+    if (keep.has(b.id)) return false;
+    total += b.data.length; count++;
+    return count > MAX_BACKUPS || total > MAX_BACKUP_CHARS;
+  });
   if (drop.length) await db.backups.bulkDelete(drop.map((b) => b.id));
 }
 
@@ -316,6 +339,6 @@ export async function downloadCampaign(id: Id, filename: string) {
 }
 export async function downloadAll() {
   const all = await exportAll();
-  downloadJSON(all, `grimorio-backup-${new Date().toISOString().slice(0, 10)}.json`);
+  downloadJSON(all, `grimorio-backup-${localDay()}.json`);
   markExported(all.map((c) => c.campaign.id));
 }

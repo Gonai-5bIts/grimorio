@@ -16,7 +16,7 @@ import { KINDS, KIND_ORDER } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { save } from '../lib/save';
 import {
-  createEntity, createRelationship, deleteEntity, deleteRelationship, setPosition, updateEntity, updateRelationship,
+  createEntity, createRelationship, deleteEntity, deleteRelationship, renameLinks, setPosition, updateEntity, updateRelationship,
 } from '../db/repo';
 import { createBackup } from '../db/io';
 import { withoutHistory } from '../lib/history';
@@ -181,6 +181,15 @@ function MapInner() {
   }, [focusId]);
 
   // ---- ações ----
+  // no nome, espera para ver se é duplo clique (renomear); no resto do cartão abre na hora
+  const clickTimer = useRef(0);
+  useEffect(() => () => clearTimeout(clickTimer.current), []);
+  const onNodeClick = (ev: React.MouseEvent, n: ENode) => {
+    clearTimeout(clickTimer.current);
+    setSelEdge(null);
+    if (!(ev.target as HTMLElement).closest('.mnode-name')) { openEntity(n.id, true); return; }
+    if (ev.detail < 2) clickTimer.current = window.setTimeout(() => openEntity(n.id, true), 300);
+  };
   const onNodeDragStart = (_: unknown, __: ENode, ns: ENode[]) => ns.forEach((n) => dragging.current.add(n.id));
   const onNodeDragStop = (_: unknown, __: ENode, ns: ENode[]) => {
     save(async () => { await Promise.all(ns.map((n) => setPosition(n.id, { x: Math.round(n.position.x), y: Math.round(n.position.y) }))); })
@@ -253,7 +262,7 @@ function MapInner() {
         nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onNodeDragStart={onNodeDragStart} onNodeDragStop={onNodeDragStop}
-        onNodeClick={(_, n) => { setSelEdge(null); openEntity(n.id, true); }}
+        onNodeClick={onNodeClick}
         onEdgeClick={(_, e) => { if (!e.data?.derived) setSelEdge(e.id); }}
         onPaneClick={() => { setSelEdge(null); setMenu(null); }}
         onConnect={onConnect} onBeforeDelete={onBeforeDelete}
@@ -388,7 +397,16 @@ const EntityNode = memo(function EntityNode({ data, selected }: NodeProps<ENode>
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(e.name);
   useEffect(() => { if (!editing) setName(e.name); }, [e.name, editing]);
-  const commit = () => { setEditing(false); const n = name.trim(); if (n && n !== e.name) save(() => updateEntity(e.id, { name: n })); };
+  const toast = useUI((s) => s.toast);
+  const commit = async () => {
+    setEditing(false);
+    const old = e.name; const nw = name.trim();
+    if (!nw || nw === old) return;
+    // mesmo cuidado da ficha: os [[links]] acompanham o nome
+    const n = await save(async () => { await updateEntity(e.id, { name: nw }); return renameLinks(e.id, old, nw); });
+    if (n) toast(`${n} texto(s) que citavam "${old}" atualizados.`, 'info');
+    else if (n === null) toast(`Já existe outro "${nw}". Textos que citam "${old}" não foram alterados.`, 'info');
+  };
   return (
     <div className={`mnode ${selected ? 'sel' : ''} ${dim ? 'dim' : ''} ${hl ? 'hl' : ''}`} style={{ '--k': KINDS[e.kind].color, width: NODE_W } as React.CSSProperties}>
       <Handle type="target" position={Position.Left} className="h-target" isConnectableStart={false} />

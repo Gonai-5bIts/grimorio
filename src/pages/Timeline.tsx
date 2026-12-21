@@ -28,7 +28,7 @@ export function TimelinePage() {
   const renumber = (ordered: Entity[]) => save(async () => {
     for (const [i, e] of ordered.entries()) {
       const order = String((i + 1) * 10);
-      if (e.fields.order !== order) await updateEntity(e.id, { fields: { ...e.fields, order } });
+      if (e.fields.order !== order) await updateEntity(e.id, (c) => ({ fields: { ...c.fields, order } }));
     }
   });
   const move = (e: Entity, dir: -1 | 1) => {
@@ -45,7 +45,7 @@ export function TimelinePage() {
     const e = await save(async () => {
       for (const [i, x] of all.entries()) {
         const order = String((i + 1) * 10);
-        if (x.fields.order !== order) await updateEntity(x.id, { fields: { ...x.fields, order } });
+        if (x.fields.order !== order) await updateEntity(x.id, (c) => ({ fields: { ...c.fields, order } }));
       }
       return createEntity(d.campaign.id, 'event', { fields: { order: String((all.length + 1) * 10) } });
     });

@@ -12,7 +12,7 @@ export const CLUES_GOAL = 3;
 interface Row { owner: Entity; x: SecretItem }
 
 const setSecret = (owner: Entity, id: Id, patch: Partial<SecretItem>) =>
-  save(() => updateEntity(owner.id, { secrets: secretsOf(owner).map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
+  save(() => updateEntity(owner.id, (c) => ({ secrets: secretsOf(c).map((x) => (x.id === id ? { ...x, ...patch } : x)) })));
 
 export function allSecrets(entities: Entity[]): Row[] {
   return entities.flatMap((owner) => secretsOf(owner).filter((x) => x.text.trim()).map((x) => ({ owner, x })));

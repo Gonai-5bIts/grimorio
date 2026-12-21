@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { LayoutGrid, List, Plus, Star, FolderTree, ChevronRight, Search } from 'lucide-react';
 import { FavStar, Segmented } from '../components/motion';
 import type { Entity, EntityKind } from '../db/types';
@@ -135,18 +135,17 @@ const PAGE = 120;
 /** Desenha a lista em partes: mais itens entram quando o fim chega perto da tela. */
 function useIncremental<T>(items: T[], resetKey: string) {
   const [limit, setLimit] = useState(PAGE);
-  const sentinel = useRef<HTMLDivElement | null>(null);
+  const [el, setEl] = useState<HTMLDivElement | null>(null); // em estado: trocar a visualização cria outro elemento
   useEffect(() => { setLimit(PAGE); }, [resetKey]);
   const hasMore = items.length > limit;
   useEffect(() => {
-    const el = sentinel.current;
     if (!el || !hasMore) return;
     const io = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) setLimit((l) => l + PAGE); }, { rootMargin: '600px' });
     io.observe(el);
     return () => io.disconnect();
-  }, [hasMore, limit]);
+  }, [el, hasMore, limit]);
   const more = hasMore
-    ? <div className="load-more muted small" ref={(el) => { sentinel.current = el; }} aria-hidden>Carregando mais…</div>
+    ? <div className="load-more muted small" ref={setEl} aria-hidden>Carregando mais…</div>
     : null;
   return { shown: items.slice(0, limit), more };
 }

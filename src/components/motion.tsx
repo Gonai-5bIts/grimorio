@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Check, Star } from 'lucide-react';
 import { useUI } from '../lib/store';
+import { errorMessage } from '../lib/save';
 import { Btn } from './ui';
 
 type BtnBase = Omit<React.ComponentProps<typeof Btn>, 'onClick'>;
@@ -15,7 +16,15 @@ export function HoldBtn({ onConfirm, hint, ms = 900, className = '', style, ...r
   const t0 = useRef(0);
   const timer = useRef<number>(0);
   const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; clearTimeout(timer.current); }, []);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; clearTimeout(timer.current); }; }, []);
+  // trocar de janela ou de aba no meio cancela: soltar a tecla lá fora não chega aqui
+  useEffect(() => {
+    if (state !== 'holding') return;
+    const cancel = () => { clearTimeout(timer.current); setState('idle'); };
+    window.addEventListener('blur', cancel);
+    document.addEventListener('visibilitychange', cancel);
+    return () => { window.removeEventListener('blur', cancel); document.removeEventListener('visibilitychange', cancel); };
+  }, [state]);
   const start = () => {
     if (state !== 'idle') return;
     t0.current = Date.now();
@@ -23,7 +32,7 @@ export function HoldBtn({ onConfirm, hint, ms = 900, className = '', style, ...r
     timer.current = window.setTimeout(async () => {
       setState('done');
       navigator.vibrate?.(18);
-      await onConfirm();
+      try { await onConfirm(); } catch (err) { toast(errorMessage(err, 'Não deu certo.'), 'error'); }
       setTimeout(() => alive.current && setState('idle'), 450);
     }, ms);
   };
@@ -38,7 +47,7 @@ export function HoldBtn({ onConfirm, hint, ms = 900, className = '', style, ...r
       style={{ ...style, '--hold': `${ms}ms` } as CSSProperties}
       title={`${rest.title ?? ''} (segure)`.trim()}
       onPointerDown={(e) => { if (e.button === 0) start(); }}
-      onPointerUp={() => stop(true)} onPointerLeave={() => stop(false)} onPointerCancel={() => stop(false)}
+      onPointerUp={() => stop(true)} onPointerLeave={() => stop(false)} onPointerCancel={() => stop(false)} onBlur={() => stop(false)}
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); start(); } }}
       onKeyUp={(e) => { if (e.key === 'Enter' || e.key === ' ') stop(true); }}
