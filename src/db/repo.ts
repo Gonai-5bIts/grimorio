@@ -134,6 +134,10 @@ export async function renameLinks(id: Id, oldName: string, newName: string): Pro
 export const setPosition = (id: Id, pos: { x: number; y: number } | null) =>
   db.entities.update(id, { pos });
 
+/** várias de uma vez: a tela atualiza uma vez só */
+export const setPositions = (list: Iterable<[Id, { x: number; y: number }]>) =>
+  db.transaction('rw', db.entities, async () => { for (const [id, pos] of list) await db.entities.update(id, { pos }); });
+
 async function isDescendant(candidate: Id, ancestor: Id): Promise<boolean> {
   let cur: Id | null = candidate;
   const seen = new Set<Id>();

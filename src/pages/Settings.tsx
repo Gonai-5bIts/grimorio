@@ -7,7 +7,7 @@ import { useUI } from '../lib/store';
 import { save } from '../lib/save';
 import { updateCampaign, uid } from '../db/repo';
 import { createBackup, downloadAll, downloadCampaign, importFile, restoreBackup, slug } from '../db/io';
-import { HoldBtn, ProgressBtn } from '../components/motion';
+import { AiGuideBtn, HoldBtn, ProgressBtn } from '../components/motion';
 import { go } from '../lib/router';
 import { AutoText, Btn } from '../components/ui';
 
@@ -68,14 +68,15 @@ export function SettingsPage() {
 
       <section className="panel">
         <h2>Exportar e importar</h2>
-        <p className="muted small">O arquivo JSON contém tudo (inclusive imagens). Importar sempre cria uma campanha nova: nada é sobrescrito.</p>
+        <p className="muted small">O arquivo JSON contém tudo (inclusive imagens). Importar sempre cria uma campanha nova: nada é sobrescrito. Para uma IA editar esta campanha, mande o arquivo exportado (as instruções já vão dentro). Para criar uma do zero, cole o guia na conversa com ela.</p>
         <div className="row gap wrap">
           <ProgressBtn variant="primary" icon={<Download size={16} />} doneLabel="Exportada" run={() => downloadCampaign(campaign.id, `${slug(campaign.name)}.json`)}>Exportar esta campanha</ProgressBtn>
           <ProgressBtn icon={<HardDrive size={16} />} doneLabel="Backup baixado" run={downloadAll}>Backup de todas as campanhas</ProgressBtn>
           <Btn icon={<Upload size={16} />} onClick={() => file.current?.click()}>Importar arquivo</Btn>
+          <AiGuideBtn />
           <input ref={file} type="file" accept=".json,application/json" hidden onChange={async (e) => {
             const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
-            try { const ids = await importFile(await f.text()); toast(`${ids.length} campanha(s) importada(s).`); if (ids.length === 1) go(ids[0], 'visao'); }
+            try { const { ids, redrawn } = await importFile(await f.text()); toast(`${ids.length} campanha(s) importada(s).${redrawn ? ' O mapa mental foi montado a partir das ligações.' : ''}`); if (ids.length === 1) go(ids[0], 'visao'); }
             catch (err) { toast(err instanceof Error ? err.message : 'Falha ao importar.', 'error'); }
           }} />
         </div>

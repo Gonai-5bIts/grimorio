@@ -2,13 +2,15 @@ import { db } from './db';
 import { safeUrl, uid } from './repo';
 import {
   EXPORT_FORMAT, EXPORT_VERSION, type Backup, type Campaign, type CampaignExport, type CampaignMap, type MapImage, type Entity, type EntityImage, type Id,
-  type Relationship, type Session,
+  type MindTree, type MindTreeNode, type Relationship, type Session,
 } from './types';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
 import { withoutHistory } from '../lib/history';
 import { secretsOf } from '../lib/links';
 import { isQuotaError } from '../lib/save';
 import { localDay } from '../lib/format';
+import { aiGuide } from '../lib/ai-guide';
+import { describeMindMap, isColumnTable, layoutMindMap, linksOf, placeMissing } from '../lib/mindmap';
 
 export async function exportCampaign(campaignId: Id): Promise<CampaignExport> {
   const campaign = await db.campaigns.get(campaignId);
@@ -31,9 +33,20 @@ export async function exportCampaign(campaignId: Id): Promise<CampaignExport> {
   };
 }
 
-export async function exportAll(): Promise<CampaignExport[]> {
+/** O arquivo que a pessoa baixa: a campanha e, no começo, o guia de leitura e o mapa mental em árvore. */
+export async function exportReadable(campaignId: Id) {
+  const { format, version, exportedAt, ...data } = await exportCampaign(campaignId);
+  const types = new Map(data.campaign.relationTypes.map((t) => [t.id, t.label]));
+  return {
+    format, version, exportedAt, guiaParaIA: aiGuide(),
+    mapaMental: describeMindMap(data.entities, data.relationships, (id) => (id ? types.get(id) : undefined)),
+    ...data,
+  };
+}
+
+export async function exportAll() {
   const cs = await db.campaigns.toArray();
-  return Promise.all(cs.map((c) => exportCampaign(c.id)));
+  return Promise.all(cs.map((c) => exportReadable(c.id)));
 }
 
 // ---------- validação da importação ----------
@@ -109,6 +122,20 @@ function sanitizeMap(m: Record<string, any>, now: number): CampaignMap {
   };
 }
 
+/** Árvore do mapa mental. Aceita nós escritos só como o id; ignora o que não der para ler. */
+function sanitizeMindTree(v: unknown): MindTree | null {
+  if (!isObj(v)) return null;
+  const nodes = (list: unknown, depth: number): MindTreeNode[] => (!Array.isArray(list) || depth > 60 ? [] : list.flatMap((n) => {
+    if (typeof n === 'string') return [{ id: n, ligacao: '', filhos: [] }];
+    return isObj(n) && typeof n.id === 'string' ? [{ id: n.id, ligacao: str(n.ligacao), filhos: nodes(n.filhos, depth + 1) }] : [];
+  }));
+  const centro = isObj(v.centro) ? v.centro.id : v.centro;
+  return {
+    posicoes: v.posicoes === 'automaticas' ? 'automaticas' : 'manter', centro: typeof centro === 'string' ? centro : null,
+    ramos: nodes(v.ramos, 0), soltos: nodes(v.soltos, 0),
+  };
+}
+
 /** Valida a estrutura e devolve uma cópia normalizada; lança erro legível se algo estiver errado. */
 export function validateExport(input: unknown): CampaignExport {
   if (!isObj(input) || input.format !== EXPORT_FORMAT) throw new Error('Arquivo não é uma campanha exportada pelo Grimório.');
@@ -156,16 +183,45 @@ export function validateExport(input: unknown): CampaignExport {
       .map((t: Record<string, any>) => ({ id: t.id, label: str(t.label, 'relacionado a'), color: color(t.color) })),
     createdAt: num(c.createdAt, now), updatedAt: num(c.updatedAt, now),
   };
-  return { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: num(v.exportedAt, now), campaign, entities, relationships, sessions, maps };
+  return { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: num(v.exportedAt, now), campaign, entities, relationships, sessions, maps, mapaMental: sanitizeMindTree(v.mapaMental) };
 }
 
 /**
  * Importa como campanha NOVA, gerando ids novos (evita colisão ao importar
  * duas vezes o mesmo arquivo) e remapeando todas as referências.
  */
-export const importCampaign = (raw: unknown, nameSuffix = ''): Promise<Id> => withoutHistory(() => importCampaignRaw(raw, nameSuffix));
-async function importCampaignRaw(raw: unknown, nameSuffix: string): Promise<Id> {
-  const data = validateExport(raw);
+export const importCampaign = (raw: unknown, nameSuffix = ''): Promise<Id> => withoutHistory(() => importCampaignRaw(validateExport(raw), nameSuffix));
+
+/** Prepara o mapa mental de um arquivo de fora: cria as linhas que só existem na árvore e, quando não há
+ *  desenho de verdade (sem posições, em colunas ou a pedido do arquivo), monta um a partir dela. */
+function prepareMindMap(data: CampaignExport): { data: CampaignExport; redrawn: boolean } {
+  const tree = data.mapaMental;
+  const now = Date.now();
+  const pair = (a: Id, b: Id) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const ids = new Set(data.entities.map((e) => e.id));
+  const linked = new Set(linksOf(data.entities, data.relationships).filter((l) => l.line).map((l) => pair(l.a, l.b)));
+  const extra: Relationship[] = [];
+  const walk = (list: MindTreeNode[], parent: Id | null) => list.forEach((n) => {
+    if (parent && n.ligacao.trim() && n.id !== parent && ids.has(n.id) && ids.has(parent) && !linked.has(pair(n.id, parent))) {
+      linked.add(pair(n.id, parent));
+      const up = n.ligacao.trim().startsWith('←');
+      const label = n.ligacao.replace(/^[\s→←]+/, '').trim();
+      const type = data.campaign.relationTypes.find((t) => t.label.toLowerCase() === label.toLowerCase());
+      extra.push({
+        id: uid(), campaignId: '', sourceId: up ? n.id : parent, targetId: up ? parent : n.id,
+        typeId: type?.id ?? null, label: type ? '' : label, createdAt: now, updatedAt: now,
+      });
+    }
+    walk(n.filhos, n.id);
+  });
+  if (tree) { walk(tree.ramos, tree.centro); walk(tree.soltos, null); }
+  const relationships = [...data.relationships, ...extra];
+  const redrawn = data.entities.length > 0 && (tree?.posicoes === 'automaticas' || data.entities.every((e) => !e.pos) || isColumnTable(data.entities));
+  const pos = redrawn ? layoutMindMap(data.entities, relationships, tree?.ramos.length ? tree : null) : placeMissing(data.entities, relationships);
+  return { data: { ...data, relationships, entities: data.entities.map((e) => (pos.has(e.id) ? { ...e, pos: pos.get(e.id)! } : e)) }, redrawn };
+}
+
+async function importCampaignRaw(data: CampaignExport, nameSuffix: string): Promise<Id> {
   const map = new Map<Id, Id>();
   const m = (id: Id | null | undefined) => (id ? map.get(id) ?? null : null);
   const campaignId = uid();
@@ -227,17 +283,18 @@ async function importCampaignRaw(raw: unknown, nameSuffix: string): Promise<Id> 
 
 const MAX_IMPORT_BYTES = 150 * 1024 * 1024;
 
-/** Aceita um arquivo de campanha ou um backup completo (lista). Retorna ids criados. */
-export async function importFile(text: string): Promise<Id[]> {
+/** Aceita um arquivo de campanha ou um backup completo (lista). Retorna ids criados
+ *  e em quantas campanhas o mapa mental foi montado na hora. */
+export async function importFile(text: string): Promise<{ ids: Id[]; redrawn: number }> {
   if (text.length > MAX_IMPORT_BYTES) throw new Error('Arquivo grande demais (limite de 150 MB).');
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch { throw new Error('O arquivo não é um JSON válido.'); }
   const list = Array.isArray(parsed) ? parsed : [parsed];
   if (!list.length) throw new Error('O arquivo está vazio.');
-  list.forEach(validateExport); // valida tudo antes de gravar qualquer coisa
+  const ready = list.map((x) => prepareMindMap(validateExport(x))); // confere tudo antes de gravar qualquer coisa
   const ids: Id[] = [];
-  for (const item of list) ids.push(await importCampaign(item));
-  return ids;
+  for (const r of ready) ids.push(await withoutHistory(() => importCampaignRaw(r.data, '')));
+  return { ids, redrawn: ready.filter((r) => r.redrawn).length };
 }
 
 // ---------- Backups automáticos (dentro do IndexedDB) ----------
@@ -334,7 +391,7 @@ const markExported = (ids: Id[]) => ids.forEach((id) => localStorage.setItem(EXP
 
 /** Exporta e baixa uma campanha, registrando a data (usada pelo lembrete). */
 export async function downloadCampaign(id: Id, filename: string) {
-  downloadJSON(await exportCampaign(id), filename);
+  downloadJSON(await exportReadable(id), filename);
   markExported([id]);
 }
 export async function downloadAll() {

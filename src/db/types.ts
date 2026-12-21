@@ -165,6 +165,20 @@ export interface MapImage {
   updatedAt: number;
 }
 
+/** Mapa mental em forma de árvore, como aparece no arquivo (nomes em português: é para ser lido). */
+export interface MindTreeNode {
+  id: Id;
+  nome?: string;
+  ligacao: string; // "→ lidera" (de cima para este) ou "← mora em" (deste para o de cima)
+  filhos: MindTreeNode[];
+}
+export interface MindTree {
+  posicoes: 'manter' | 'automaticas';
+  centro: Id | null;
+  ramos: MindTreeNode[];
+  soltos: MindTreeNode[];
+}
+
 export interface CampaignExport {
   format: typeof EXPORT_FORMAT;
   version: number;
@@ -174,4 +188,5 @@ export interface CampaignExport {
   relationships: Relationship[];
   sessions: Session[];
   maps?: CampaignMap[]; // ausente em arquivos antigos
+  mapaMental?: MindTree | null; // só em arquivos baixados ou feitos por fora
 }

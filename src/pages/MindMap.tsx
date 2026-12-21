@@ -3,12 +3,12 @@ import {
 } from 'react';
 import {
   ReactFlow, ReactFlowProvider, Background, BackgroundVariant, Controls, MiniMap, Panel, Handle, Position,
-  ConnectionMode, EdgeLabelRenderer, BaseEdge, useInternalNode, useReactFlow,
+  ConnectionMode, EdgeLabelRenderer, BaseEdge, useInternalNode, useReactFlow, useViewport,
   type Node, type Edge, type NodeProps, type EdgeProps, type NodeChangeset, type Connection as FlowConnection,
   type InternalNode, type OnBeforeDelete,
 } from '@xyflow/react';
 import {
-  Plus, Filter, LayoutGrid, X, ArrowLeftRight, Trash2, Star, Lock, Network, Eye, EyeOff,
+  Plus, Filter, X, ArrowLeftRight, Trash2, Star, Lock, Network, Eye, EyeOff,
 } from 'lucide-react';
 import type { Entity, EntityKind, Id } from '../db/types';
 import { useCampaign } from '../lib/campaign';
@@ -16,52 +16,34 @@ import { KINDS, KIND_ORDER } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { save } from '../lib/save';
 import {
-  createEntity, createRelationship, deleteEntity, deleteRelationship, renameLinks, setPosition, updateEntity, updateRelationship,
+  createEntity, createRelationship, deleteEntity, deleteRelationship, renameLinks, setPosition, setPositions, updateEntity, updateRelationship,
 } from '../db/repo';
 import { createBackup } from '../db/io';
 import { withoutHistory } from '../lib/history';
 import { useRoute } from '../lib/router';
 import { norm } from '../lib/search';
+import { layoutMindMap, NODE_W, placeMissing } from '../lib/mindmap';
 import { Btn, KindIcon } from '../components/ui';
 
 type ENode = Node<{ e: Entity; dim: boolean; hl: boolean }, 'entity'>;
 type EEdge = Edge<{ label: string; color: string; derived: boolean; curve: number }, 'floating'>;
 
 export function MindMap() {
+  // uma instância por campanha: enquadramento e filtros de uma não passam para a outra
+  const { campaign } = useCampaign();
   return (
-    <ReactFlowProvider>
+    <ReactFlowProvider key={campaign.id}>
       <MapInner />
     </ReactFlowProvider>
   );
 }
 
-const NODE_W = 188;
-
-/** Posição em colunas por tipo, a partir de uma origem. */
-function autoPos(e: Entity, idxInKind: number, kinds: EntityKind[], origin = { x: 0, y: 0 }) {
-  const col = Math.max(0, kinds.indexOf(e.kind));
-  return { x: origin.x + col * (NODE_W + 80), y: origin.y + idxInKind * 92 };
-}
-/** só os tipos presentes viram colunas (sem buracos) */
-const presentKinds = (list: Entity[]) => KIND_ORDER.filter((k) => list.some((e) => e.kind === k));
-
-/** Lugar para os elementos sem posição: em colunas, abaixo do que já foi posicionado,
- *  para não cair em cima de nada. */
-function placeNew(all: Entity[]): Map<Id, { x: number; y: number }> {
-  const fresh = all.filter((e) => !e.pos);
-  const out = new Map<Id, { x: number; y: number }>();
-  if (!fresh.length) return out;
-  const placed = all.filter((e) => e.pos);
-  const origin = placed.length
-    ? { x: Math.min(...placed.map((e) => e.pos!.x)), y: Math.max(...placed.map((e) => e.pos!.y)) + 140 }
-    : { x: 0, y: 0 };
-  const kinds = presentKinds(fresh);
-  const counters: Record<string, number> = {};
-  for (const e of fresh) {
-    const i = counters[e.kind] = (counters[e.kind] ?? -1) + 1;
-    out.set(e.id, autoPos(e, i, kinds, origin));
-  }
-  return out;
+/** De longe os rótulos das linhas são ilegíveis e só cobrem o desenho: o CSS os esconde.
+ *  Fica à parte para que mover o mapa não redesenhe a tela inteira. */
+function FarFlag({ wrap }: { wrap: React.RefObject<HTMLDivElement | null> }) {
+  const far = useViewport().zoom < 0.5;
+  useEffect(() => { wrap.current?.toggleAttribute('data-far', far); }, [far, wrap]);
+  return null;
 }
 const FIT = { padding: '56px' as const, maxZoom: 1.1 };
 
@@ -95,13 +77,13 @@ function MapInner() {
   // ---- nós vindos do banco ----
   // elementos ainda sem posição ganham uma e ela é salva na hora,
   // assim o mapa não se rearruma quando surgem elementos novos
-  const fresh = useMemo(() => placeNew(visible), [visible]);
+  const fresh = useMemo(() => placeMissing(d.entities, d.relationships), [d.entities, d.relationships]);
   const persisting = useRef(new Set<Id>());
   useEffect(() => {
     const todo = [...fresh].filter(([id]) => !persisting.current.has(id));
     if (!todo.length) return;
     todo.forEach(([id]) => persisting.current.add(id));
-    withoutHistory(() => Promise.all(todo.map(([id, p]) => setPosition(id, { x: Math.round(p.x), y: Math.round(p.y) }))))
+    withoutHistory(() => setPositions(todo))
       .catch(() => todo.forEach(([id]) => persisting.current.delete(id)));
   }, [fresh]);
 
@@ -233,25 +215,21 @@ function MapInner() {
     if (e) openEntity(e.id, true);
   };
 
+  const [tidying, setTidying] = useState(false);
   const tidy = async () => {
-    const ok = await confirm({ title: 'Reorganizar o mapa?', message: `As posições dos ${visible.length} elementos visíveis serão refeitas em colunas por tipo. As conexões não mudam.`, confirmLabel: 'Reorganizar' });
+    const ok = await confirm({ title: 'Reorganizar o mapa?', message: `Os ${visible.length} elementos visíveis serão redesenhados como mapa mental: o mais ligado no centro e os ramos em volta. As conexões não mudam, e dá para desfazer.`, confirmLabel: 'Reorganizar' });
     if (!ok) return;
-    const counters: Record<string, number> = {};
-    const kinds = presentKinds(visible);
-    await save(async () => {
-      for (const e of visible) {
-        const i = counters[e.kind] = (counters[e.kind] ?? -1) + 1;
-        await setPosition(e.id, autoPos(e, i, kinds));
-      }
-    });
+    setTidying(true); // os cartões deslizam até o lugar novo; as linhas voltam no fim
+    await save(() => setPositions(layoutMindMap(visible, d.relationships)));
     setTimeout(() => rf.fitView({ ...FIT, duration: 400 }), 80);
+    setTimeout(() => setTidying(false), 620);
   };
 
   const allTags = useMemo(() => [...new Set(d.entities.flatMap((e) => e.tags))].sort(), [d.entities]);
   const selRel = selEdge ? d.relationships.find((r) => r.id === selEdge) : undefined;
 
   return (
-    <div className="map-wrap reveal" ref={wrap}
+    <div className={`map-wrap reveal ${tidying ? 'is-tidying' : ''}`} ref={wrap}
       onDoubleClick={(ev) => {
         if (!(ev.target as HTMLElement).classList.contains('react-flow__pane')) return;
         const b = wrap.current!.getBoundingClientRect();
@@ -273,6 +251,7 @@ function MapInner() {
         onlyRenderVisibleElements proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={24} size={1.2} color="var(--line-2)" />
+        <FarFlag wrap={wrap} />
         <Controls showInteractive={false} position="bottom-left" />
         <MiniMap pannable zoomable position="bottom-right" maskColor="color-mix(in srgb, var(--shade) 45%, transparent)"
           nodeColor={(n) => KINDS[(n as ENode).data.e.kind].color} nodeStrokeWidth={0} />
@@ -298,7 +277,7 @@ function MapInner() {
           <Btn size="sm" variant={filtersOpen || hidden.length || tag ? 'primary' : 'subtle'} icon={<Filter size={14} />} onClick={() => setFiltersOpen(!filtersOpen)} aria-expanded={filtersOpen}>
             Filtros{hidden.length || tag ? ` (${hidden.length + (tag ? 1 : 0)})` : ''}
           </Btn>
-          <Btn size="sm" variant="subtle" icon={<LayoutGrid size={14} />} onClick={tidy} title="Reorganizar em colunas por tipo">Organizar</Btn>
+          <Btn size="sm" variant="subtle" icon={<Network size={14} />} onClick={tidy} title="Redesenhar como mapa mental, com o elemento mais ligado no centro">Organizar</Btn>
         </Panel>
 
         {filtersOpen && (

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Check, Star } from 'lucide-react';
+import { Bot, Check, Star } from 'lucide-react';
 import { useUI } from '../lib/store';
 import { errorMessage } from '../lib/save';
+import { aiGuideText } from '../lib/ai-guide';
 import { Btn } from './ui';
 
 type BtnBase = Omit<React.ComponentProps<typeof Btn>, 'onClick'>;
@@ -85,6 +86,12 @@ export function ProgressBtn({ run, onDone, doneLabel = 'Pronto', children, icon,
     </Btn>
   );
 }
+
+/** Copia as instruções para uma IA criar ou editar o arquivo da campanha. */
+export const AiGuideBtn = () => (
+  <ProgressBtn icon={<Bot size={16} />} doneLabel="Guia copiado" title="Copia as instruções e um modelo de arquivo. Cole na conversa com a IA antes de pedir a campanha."
+    run={() => navigator.clipboard.writeText(aiGuideText())}>Copiar guia para IA</ProgressBtn>
+);
 
 /** Estrela que se enche de baixo para cima e solta faíscas ao ser marcada. */
 export function FavStar({ on, size = 16 }: { on: boolean; size?: number }) {

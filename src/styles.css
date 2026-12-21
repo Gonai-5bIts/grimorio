@@ -285,7 +285,7 @@ select.input { cursor: pointer; }
 /* ---------- campanhas ---------- */
 .campaigns-page { max-width: 1040px; margin: 0 auto; padding: 48px 28px; }
 .campaigns-head { display: flex; flex-direction: column; gap: 10px; margin-bottom: 40px; max-width: 60ch; }
-.campaigns-actions { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+.campaigns-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 18px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
 .create-card { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 20px; animation: rise .2s var(--ease); }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
@@ -545,6 +545,10 @@ select.input { cursor: pointer; }
   position: absolute; pointer-events: none; font-size: .68rem; font-weight: 500; padding: 1px 7px; border-radius: 99px; white-space: nowrap;
   color: color-mix(in srgb, var(--c) var(--kpct), var(--kmix)); background: var(--bg-2); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent);
 }
+.react-flow__edges, .react-flow__edgelabel-renderer { transition: opacity .25s ease; }
+[data-far] .edge-label:not(.sel) { opacity: 0; }
+.is-tidying .react-flow__node { transition: transform .5s cubic-bezier(.22, 1, .36, 1); }
+.is-tidying .react-flow__edges, .is-tidying .react-flow__edgelabel-renderer { opacity: 0; transition-duration: .08s; }
 .edge-label.derived { opacity: .7; border-style: dashed; }
 .edge-label.sel { background: color-mix(in srgb, var(--c) 22%, var(--bg-2)); }
 .react-flow__controls { box-shadow: var(--shadow); border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--line); }

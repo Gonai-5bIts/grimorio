@@ -52,4 +52,5 @@ As telas leem o banco com consultas reativas (`useLiveQuery`): editar algo em um
 - Os dados ficam só neste navegador. Limpar os dados do site apaga tudo: exporte o JSON com frequência.
 - Imagens são reduzidas (até 640 px, WebP) e guardadas numa tabela própria (`images`), para que editar um texto não releia todas as imagens. No arquivo exportado elas continuam dentro de cada elemento. A importação só aceita imagens embutidas (`data:image/…`), nunca links externos.
 - Banco com migrações versionadas (`src/db/db.ts`); o service worker é gerado no build com a lista exata dos arquivos (`pwa/sw-template.js`).
-- Nós ainda não posicionados no mapa recebem posição automática por tipo até serem movidos.
+- O mapa mental é desenhado a partir das ligações (`src/lib/mindmap.ts`): o elemento mais ligado no centro e os ramos em volta. Elementos novos entram perto do que está ligado a eles.
+- O arquivo exportado abre com `guiaParaIA` (instruções) e `mapaMental` (a árvore: `centro`, `ramos`, `ligacao`). Na importação, um arquivo sem posições, com `"posicoes": "automaticas"` ou com um tipo por coluna tem o mapa montado na hora. Restaurar um backup interno nunca muda posições.

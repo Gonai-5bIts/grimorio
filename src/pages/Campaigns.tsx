@@ -4,7 +4,7 @@ import { BookOpen, Plus, Upload, Download, Trash2, Sparkles } from 'lucide-react
 import { db } from '../db/db';
 import { createCampaign, deleteCampaign } from '../db/repo';
 import { downloadCampaign, importFile, slug } from '../db/io';
-import { HoldBtn, ProgressBtn } from '../components/motion';
+import { AiGuideBtn, HoldBtn, ProgressBtn } from '../components/motion';
 import { createSample } from '../db/sample';
 import { go } from '../lib/router';
 import { useUI } from '../lib/store';
@@ -33,8 +33,8 @@ export function CampaignsPage() {
 
   const onImport = async (f: File) => {
     try {
-      const ids = await importFile(await f.text());
-      toast(ids.length > 1 ? `${ids.length} campanhas importadas.` : 'Campanha importada.');
+      const { ids, redrawn } = await importFile(await f.text());
+      toast(`${ids.length > 1 ? `${ids.length} campanhas importadas.` : 'Campanha importada.'}${redrawn ? ' O mapa mental foi montado a partir das ligações.' : ''}`);
       if (ids.length === 1) go(ids[0], 'visao');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Falha ao importar.', 'error');
@@ -51,6 +51,7 @@ export function CampaignsPage() {
       <section className="campaigns-actions">
         <h1>Campanhas</h1>
         <span className="grow" />
+        <AiGuideBtn />
         <Btn icon={<Upload size={16} />} onClick={() => file.current?.click()}>Importar</Btn>
         <Btn variant="primary" icon={<Plus size={16} />} onClick={() => setCreating(true)}>Nova campanha</Btn>
         <input ref={file} type="file" accept=".json,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onImport(f); }} />

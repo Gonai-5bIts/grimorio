@@ -36,7 +36,7 @@ describe('robustez', () => {
     expect((await db.images.get(e.id))!.data).toBe(IMG);
     const exp = await exportCampaign(c.id);
     expect(exp.entities[0].image).toBe(IMG);
-    const [nid] = await importFile(JSON.stringify(exp));
+    const { ids: [nid] } = await importFile(JSON.stringify(exp));
     expect(await db.images.where('campaignId').equals(nid).count()).toBe(1);
     await deleteEntity(e.id);
     expect(await db.images.get(e.id)).toBeUndefined();

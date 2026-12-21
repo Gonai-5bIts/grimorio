@@ -25,7 +25,7 @@ describe('dados', () => {
     expect(exp.entities).toHaveLength(5);
 
     // importação gera cópia com ids novos e referências remapeadas
-    const [newId] = await importFile(JSON.stringify(exp));
+    const { ids: [newId] } = await importFile(JSON.stringify(exp));
     const imported = await db.entities.where('campaignId').equals(newId).toArray();
     const ana2 = imported.find((e) => e.name === 'Ana')!;
     const inn2 = imported.find((e) => e.name === 'Taverna')!;
