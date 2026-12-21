@@ -263,9 +263,9 @@ function MapInner() {
         onInit={(inst) => { if (!focusId) setTimeout(() => inst.fitView(FIT), 80); }}
         onlyRenderVisibleElements proOptions={{ hideAttribution: true }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={24} size={1.2} color="#3a3329" />
+        <Background variant={BackgroundVariant.Dots} gap={24} size={1.2} color="var(--line-2)" />
         <Controls showInteractive={false} position="bottom-left" />
-        <MiniMap pannable zoomable position="bottom-right" maskColor="rgba(10,8,6,.7)"
+        <MiniMap pannable zoomable position="bottom-right" maskColor="color-mix(in srgb, var(--shade) 45%, transparent)"
           nodeColor={(n) => KINDS[(n as ENode).data.e.kind].color} nodeStrokeWidth={0} />
 
         <Panel position="top-left" className="map-toolbar">

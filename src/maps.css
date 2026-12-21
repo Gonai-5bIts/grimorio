@@ -39,21 +39,21 @@
 
 .atlas-stage {
   position: relative; flex: 1; min-height: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none;
-  background: radial-gradient(circle at 50% 40%, #1d1813, var(--bg) 70%);
+  background: radial-gradient(circle at 50% 40%, var(--bg-2), var(--bg) 70%);
 }
 .atlas-stage:active { cursor: grabbing; }
 .atlas-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .atlas-stage.mode-pin, .atlas-stage.mode-measure, .atlas-stage.mode-scale { cursor: crosshair; }
 .atlas-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .atlas-canvas.glide { transition: transform .3s var(--ease); }
-.atlas-canvas > img { display: block; width: 100%; height: 100%; pointer-events: none; box-shadow: 0 20px 60px -20px rgba(0, 0, 0, .8); }
+.atlas-canvas > img { display: block; width: 100%; height: 100%; pointer-events: none; box-shadow: 0 20px 60px -20px color-mix(in srgb, var(--shade) 80%, transparent); }
 
 /* marcadores: tamanho constante na tela (contra-escala pelo zoom) */
 .atlas-pin {
   position: absolute; background: none; border: 0; padding: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center;
   transform: translate(-50%, -100%) scale(var(--inv)); transform-origin: 50% 100%; touch-action: none;
 }
-.atlas-pin .atlas-badge { box-shadow: 0 3px 8px rgba(0, 0, 0, .55); transition: transform .15s var(--ease); }
+.atlas-pin .atlas-badge { box-shadow: 0 3px 8px color-mix(in srgb, var(--shade) 55%, transparent); transition: transform .15s var(--ease); }
 .atlas-pin::after { content: ''; width: 2px; height: 7px; background: var(--text); opacity: .7; order: 1; margin-top: -1px; }
 .atlas-pin:hover .atlas-badge, .atlas-pin.sel .atlas-badge { transform: scale(1.15); }
 .atlas-pin.sel .atlas-badge { outline: 2px solid var(--text); outline-offset: 2px; }
@@ -65,7 +65,7 @@
 @keyframes atlas-drop { 0% { transform: translateY(-14px) scale(.6); opacity: 0; } 70% { transform: translateY(2px) scale(1.08); opacity: 1; } 100% { transform: none; } }
 .atlas-pin-label {
   position: absolute; top: 100%; margin-top: 8px; white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--text);
-  background: rgba(20, 17, 14, .82); padding: 1px 7px; border-radius: 99px; pointer-events: none; max-width: 180px; overflow: hidden; text-overflow: ellipsis;
+  background: color-mix(in srgb, var(--bg) 82%, transparent); padding: 1px 7px; border-radius: 99px; pointer-events: none; max-width: 180px; overflow: hidden; text-overflow: ellipsis;
 }
 
 .atlas-badge {
@@ -88,7 +88,7 @@
 .atlas-hint {
   position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5; max-width: calc(100% - 24px);
   display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-radius: 12px; text-wrap: balance; width: max-content; font-size: .82rem;
-  background: rgba(27, 23, 19, .92); border: 1px solid var(--line-2); color: var(--text-2); box-shadow: var(--shadow);
+  background: color-mix(in srgb, var(--bg-2) 92%, transparent); border: 1px solid var(--line-2); color: var(--text-2); box-shadow: var(--shadow);
 }
 .atlas-hint-x { background: none; border: 0; color: var(--muted); cursor: pointer; display: grid; place-items: center; padding: 2px; border-radius: 50%; }
 .atlas-hint-x:hover { color: var(--text); background: var(--surface-2); }
@@ -151,7 +151,7 @@
 .atlas-entity { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex: 1; padding: 4px 8px 4px 4px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 99px; color: var(--text); font: inherit; font-size: .88rem; cursor: pointer; }
 .atlas-entity:hover { border-color: var(--line-2); }
 .atlas-colors { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.atlas-swatch { width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .35); transition: transform .1s; }
+.atlas-swatch { width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--shade) 35%, transparent); transition: transform .1s; }
 .atlas-swatch:hover { transform: scale(1.1); }
 .atlas-swatch[aria-pressed='true'] { border-color: var(--text); }
 

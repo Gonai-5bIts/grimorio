@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { getTheme, setTheme, type Theme } from '../lib/theme';
 import {
   LayoutDashboard, Network, CalendarDays, Settings, Search, BookOpen, Menu, Check, Loader2, AlertTriangle, ChevronsUpDown,
-  Undo2, Redo2, GanttChart, Swords, Download, X, Map as MapIcon,
+  Undo2, Redo2, GanttChart, Swords, Download, X, Map as MapIcon, Moon, Sun,
 } from 'lucide-react';
 import { redo, undo, useHistory } from '../lib/history';
 import { downloadCampaign, lastExported, slug } from '../db/io';
@@ -60,6 +61,17 @@ export function Shell({ children }: { children: ReactNode }) {
         <main className="content">{children}</main>
       </div>
     </div>
+  );
+}
+
+function ThemeToggle() {
+  const [t, setT] = useState<Theme>(getTheme);
+  const next: Theme = t === 'dark' ? 'light' : 'dark';
+  return (
+    <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={() => { setTheme(next); setT(next); }}
+      aria-label={next === 'dark' ? 'Usar tema escuro' : 'Usar tema claro'} title={next === 'dark' ? 'Tema escuro' : 'Tema claro (caderno)'}>
+      {t === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+    </button>
   );
 }
 
@@ -139,6 +151,7 @@ function UndoRedo() {
         aria-label="Desfazer" title={h.canUndo ? `Desfazer ${h.nextUndo} (Ctrl+Z)` : 'Nada para desfazer'}><Undo2 size={16} /></button>
       <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={!h.canRedo} onClick={() => run('redo')}
         aria-label="Refazer" title={h.canRedo ? `Refazer ${h.nextRedo} (Ctrl+Y)` : 'Nada para refazer'}><Redo2 size={16} /></button>
+      <ThemeToggle />
     </span>
   );
 }
