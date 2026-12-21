@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, X, Star, Trash2, Lock, Printer, Plus, Link2, Network, Eye, Pencil, ChevronRight, CalendarDays, EyeOff, Quote, KeyRound, Search as SearchIcon,
+  ArrowLeft, X, Trash2, Lock, Printer, Plus, Link2, Network, Eye, Pencil, ChevronRight, CalendarDays, EyeOff, Quote, KeyRound, Search as SearchIcon,
 } from 'lucide-react';
 import type { Entity, Id, SecretItem } from '../db/types';
 import { useCampaign, connectionsOf, ancestry, useLinkSuggest, type Connection } from '../lib/campaign';
@@ -19,6 +19,7 @@ import {
   AutoText, Avatar, Btn, ImagePicker, KindChip, SelectField, TagInput, fmtDate, relTime,
 } from './ui';
 import { EntityPicker } from './EntityPicker';
+import { FavStar, HoldBtn } from './motion';
 import { CLUES_GOAL } from './Secrets';
 
 export function Drawer() {
@@ -53,7 +54,7 @@ export function Drawer() {
 
 function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: boolean; onBack: () => void; onClose: () => void }) {
   const d = useCampaign();
-  const { openEntity, confirm, toast } = useUI();
+  const { openEntity, toast } = useUI();
   const def = KINDS[e.kind];
   const up = (patch: Partial<Entity>) => save(() => updateEntity(e.id, patch));
   const [preview, setPreview] = useState(e.kind === 'note' && !!e.content);
@@ -85,13 +86,6 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
   useEffect(() => () => syncLinks.current(), []);
 
   const remove = async () => {
-    const n = conns.filter((c) => c.source === 'rel').length;
-    const ok = await confirm({
-      title: `Excluir "${e.name}"?`,
-      message: `${n ? `${n} conexão(ões) também serão removidas. ` : ''}Referências em fichas e sessões serão limpas. Um backup automático é feito antes.`,
-      confirmLabel: 'Excluir', danger: true,
-    });
-    if (!ok) return;
     await createBackup(e.campaignId, `Antes de excluir ${e.name}`);
     await save(() => deleteEntity(e.id));
     onClose();
@@ -106,12 +100,13 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
         {canBack && <Btn variant="ghost" icon={<ArrowLeft size={16} />} onClick={onBack} aria-label="Voltar ao elemento anterior" title="Voltar" />}
         <KindChip kind={e.kind} />
         <span className="grow" />
-        <Btn variant="ghost" className={e.favorite ? 'fav-on' : ''} icon={<Star size={16} fill={e.favorite ? 'currentColor' : 'none'} />}
+        <Btn variant="ghost" className={e.favorite ? 'fav-on' : ''} icon={<FavStar on={e.favorite} />}
           onClick={() => up({ favorite: !e.favorite })} aria-pressed={e.favorite} aria-label="Favorito" title={e.favorite ? 'Remover dos favoritos' : 'Favoritar'} />
         <Btn variant="ghost" icon={<Network size={16} />} title="Ver no mapa" aria-label="Ver no mapa"
           onClick={() => { go(e.campaignId, 'mapa', null, { foco: e.id }); }} />
         <Btn variant="ghost" icon={<Printer size={16} />} onClick={() => window.print()} aria-label="Imprimir ou salvar em PDF" title="Imprimir / PDF (os segredos só saem se estiverem visíveis)" />
-        <Btn variant="ghost" icon={<Trash2 size={16} />} onClick={remove} aria-label="Excluir" title="Excluir" />
+        <HoldBtn variant="ghost" icon={<Trash2 size={16} />} onConfirm={remove} aria-label="Excluir (segure)" title="Excluir"
+          hint={`Segure para excluir "${e.name}". ${conns.some((c) => c.source === 'rel') ? 'As conexões e as referências' : 'As referências'} somem junto; um backup é feito antes.`} />
         <Btn variant="ghost" icon={<X size={16} />} onClick={onClose} aria-label="Fechar" title="Fechar (Esc)" />
       </header>
 

@@ -8,6 +8,7 @@ import { errorMessage } from './lib/save';
 import { Shell } from './components/Shell';
 import { Drawer } from './components/EntitySheet';
 import { ConfirmDialog, Toasts } from './components/Overlays';
+import { Loading } from './components/motion';
 import { CampaignsPage } from './pages/Campaigns';
 import { Overview } from './pages/Overview';
 import { EntityLibrary } from './pages/EntityLibrary';
@@ -54,8 +55,8 @@ function Page() {
   const kind = kindBySection(section);
   if (kind) return <EntityLibrary kind={kind} key={kind} />;
   switch (section) {
-    case 'mapa': return <Suspense fallback={<p className="muted map-loading">Abrindo o mapa…</p>}><MindMap /></Suspense>;
-    case 'mapas': return <Suspense fallback={<p className="muted map-loading">Abrindo os mapas…</p>}><MapsPage /></Suspense>;
+    case 'mapa': return <Suspense fallback={<Loading label="Abrindo o mapa…" />}><MindMap /></Suspense>;
+    case 'mapas': return <Suspense fallback={<Loading label="Abrindo os mapas…" />}><MapsPage /></Suspense>;
     case 'sessoes': return <SessionsPage />;
     case 'linha-do-tempo': return <TimelinePage />;
     case 'mesa': return <TableModePage />;

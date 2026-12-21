@@ -11,6 +11,7 @@ import { KINDS, KIND_ORDER } from '../lib/kinds';
 import { href, go, useRoute } from '../lib/router';
 import { useUI } from '../lib/store';
 import { save } from '../lib/save';
+import { ProgressBtn, useSlide } from './motion';
 
 export function Shell({ children }: { children: ReactNode }) {
   const { campaign, entities, sessions } = useCampaign();
@@ -18,6 +19,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { sidebarOpen, setSidebarOpen } = useUI();
   const counts = Object.fromEntries(KIND_ORDER.map((k) => [k, entities.filter((e) => e.kind === k).length]));
   useEffect(() => { setSidebarOpen(false); }, [route.section, route.sub, setSidebarOpen]);
+  const nav = useSlide<HTMLElement>('.nav-item.active');
 
   const item = (section: string, icon: ReactNode, label: string, count?: number) => (
     <a key={section} href={href(campaign.id, section)} className={`nav-item ${route.section === section ? 'active' : ''}`}
@@ -37,7 +39,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <span className="grow truncate">{campaign.name}</span>
           <ChevronsUpDown size={14} />
         </a>
-        <nav className="nav" aria-label="Seções">
+        <nav ref={nav} className="nav" aria-label="Seções">
           {item('visao', <LayoutDashboard size={17} />, 'Visão geral')}
           {item('mapa', <Network size={17} />, 'Mapa mental')}
           {item('mapas', <MapIcon size={17} />, 'Mapas')}
@@ -181,7 +183,7 @@ function ExportReminder() {
         {exported ? `Última cópia desta campanha foi há ${days} dias.` : 'Esta campanha ainda não tem cópia fora do navegador.'}
         {' '}Se os dados do site forem limpos, ela se perde.
       </span>
-      <button type="button" className="btn btn-primary btn-sm" onClick={async () => { await downloadCampaign(campaign.id, `${slug(campaign.name)}.json`); force((n) => n + 1); }}>Exportar agora</button>
+      <ProgressBtn variant="primary" size="sm" doneLabel="Exportada" run={() => downloadCampaign(campaign.id, `${slug(campaign.name)}.json`)} onDone={() => force((n) => n + 1)}>Exportar agora</ProgressBtn>
       <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Lembrar daqui a 3 dias" title="Lembrar daqui a 3 dias"
         onClick={() => { const t = Date.now() + 3 * DAY; localStorage.setItem(snoozeKey, String(t)); setSnooze(t); }}><X size={15} /></button>
     </div>

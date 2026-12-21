@@ -10,6 +10,7 @@ import { createSession, deleteSession, updateSession, uid } from '../db/repo';
 import { go, href, useRoute } from '../lib/router';
 import { AutoText, Avatar, Btn, Empty } from '../components/ui';
 import { EntityPicker } from '../components/EntityPicker';
+import { HoldBtn, Segmented } from '../components/motion';
 import { SessionSecrets } from '../components/Secrets';
 
 const STATUS: Record<ItemStatus, { label: string; icon: typeof Check; next: ItemStatus }> = {
@@ -64,7 +65,7 @@ export function SessionsPage() {
 
 function SessionEditor({ s }: { s: Session }) {
   const d = useCampaign();
-  const { openEntity, confirm, toast } = useUI();
+  const { openEntity, toast } = useUI();
   const [linking, setLinking] = useState(false);
   const up = (patch: Partial<Session>) => save(() => updateSession(s.id, patch));
   const suggest = useLinkSuggest();
@@ -84,7 +85,6 @@ function SessionEditor({ s }: { s: Session }) {
   };
 
   const remove = async () => {
-    if (!(await confirm({ title: `Excluir sessão ${s.number}?`, message: `"${s.title}" e todas as suas anotações serão apagadas.`, confirmLabel: 'Excluir', danger: true }))) return;
     await save(() => deleteSession(s.id));
     go(d.campaign.id, 'sessoes');
   };
@@ -122,16 +122,17 @@ function SessionEditor({ s }: { s: Session }) {
         <Btn variant="ghost" className="only-sm" icon={<ArrowLeft size={16} />} aria-label="Voltar à lista" onClick={() => go(d.campaign.id, 'sessoes')} />
         <span className="session-num lg">{s.number}</span>
         <AutoText value={s.title} saveKey={`${s.id}:title`} onCommit={(title) => up({ title })} inputClass="title-input" className="grow" />
-        <Btn variant="ghost" icon={<Trash2 size={16} />} aria-label="Excluir sessão" title="Excluir sessão" onClick={remove} />
+        <HoldBtn variant="ghost" icon={<Trash2 size={16} />} aria-label="Excluir sessão (segure)" title="Excluir sessão" onConfirm={remove}
+          hint={`Segure para excluir a sessão ${s.number}. Ela e todas as anotações serão apagadas.`} />
       </header>
       <div className="sheet-body">
         <div className="row gap wrap">
           <div className="field"><label htmlFor="sd">Data</label><input id="sd" type="date" className="input" value={s.date} onChange={(e) => up({ date: e.target.value })} /></div>
           <div className="field"><label htmlFor="sn">Número</label><input id="sn" type="number" min={0} className="input num-input" defaultValue={s.number} key={s.number} onBlur={(e) => { const n = Number(e.target.value); if (n !== s.number && Number.isFinite(n)) up({ number: n }); }} /></div>
-          <div className="segmented labeled" role="group" aria-label="Estado da sessão">
+          <Segmented className="labeled" label="Estado da sessão">
             <button type="button" aria-pressed={s.status === 'planned'} onClick={() => up({ status: 'planned' })}>Planejada</button>
             <button type="button" aria-pressed={s.status === 'done'} onClick={() => up({ status: 'done' })}>Jogada</button>
-          </div>
+          </Segmented>
           <span className="grow" />
           {prev && <Btn icon={<History size={15} />} onClick={carry} title="Copia objetivos/eventos não realizados e vínculos da sessão anterior">Trazer pendências da sessão {prev.number}</Btn>}
         </div>

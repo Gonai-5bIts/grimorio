@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { LayoutGrid, List, Plus, Star, FolderTree, ChevronRight, Search } from 'lucide-react';
+import { FavStar, Segmented } from '../components/motion';
 import type { Entity, EntityKind } from '../db/types';
 import { useCampaign, connectionsOf } from '../lib/campaign';
 import { KINDS } from '../lib/kinds';
@@ -65,17 +66,17 @@ export function EntityLibrary({ kind }: { kind: EntityKind }) {
             {tags.map((t) => <option key={t} value={t}>#{t}</option>)}
           </select>
         )}
-        <Btn variant={fav ? 'primary' : 'ghost'} icon={<Star size={15} fill={fav ? 'currentColor' : 'none'} />} aria-pressed={fav} onClick={() => setFav(!fav)}>Favoritos</Btn>
+        <Btn variant={fav ? 'primary' : 'ghost'} icon={<FavStar on={fav} size={15} />} aria-pressed={fav} onClick={() => setFav(!fav)}>Favoritos</Btn>
         <span className="grow" />
         <select className="input" value={sort} onChange={(e) => setSort(e.target.value as 'recent' | 'name')} aria-label="Ordenar">
           <option value="recent">Recentes</option>
           <option value="name">A–Z</option>
         </select>
-        <div className="segmented" role="group" aria-label="Visualização">
+        <Segmented label="Visualização">
           <button type="button" aria-pressed={view === 'cards'} onClick={() => setView('cards')} title="Cartões"><LayoutGrid size={16} /></button>
           <button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')} title="Lista"><List size={16} /></button>
           {def.hierarchical && <button type="button" aria-pressed={view === 'tree'} onClick={() => setView('tree')} title="Hierarquia"><FolderTree size={16} /></button>}
-        </div>
+        </Segmented>
       </div>
 
       {all.length === 0 ? (

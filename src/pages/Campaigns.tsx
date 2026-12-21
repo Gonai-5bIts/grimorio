@@ -4,6 +4,7 @@ import { BookOpen, Plus, Upload, Download, Trash2, Sparkles } from 'lucide-react
 import { db } from '../db/db';
 import { createCampaign, deleteCampaign } from '../db/repo';
 import { downloadCampaign, importFile, slug } from '../db/io';
+import { HoldBtn, ProgressBtn } from '../components/motion';
 import { createSample } from '../db/sample';
 import { go } from '../lib/router';
 import { useUI } from '../lib/store';
@@ -18,7 +19,7 @@ export function CampaignsPage() {
     all.forEach((e) => m.set(e.campaignId, (m.get(e.campaignId) ?? 0) + 1));
     return m;
   }, []);
-  const { toast, confirm } = useUI();
+  const { toast } = useUI();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [system, setSystem] = useState('');
@@ -87,16 +88,11 @@ export function CampaignsPage() {
               <span className="muted small">{counts?.get(c.id) ?? 0} elementos · editada {relTime(c.updatedAt)}</span>
             </a>
             <div className="campaign-tools">
-              <Btn size="sm" variant="ghost" icon={<Download size={14} />} title="Exportar JSON" aria-label={`Exportar ${c.name}`}
-                onClick={() => downloadCampaign(c.id, `${slug(c.name)}.json`)} />
-              <Btn size="sm" variant="ghost" icon={<Trash2 size={14} />} title="Excluir campanha" aria-label={`Excluir ${c.name}`}
-                onClick={async () => {
-                  const ok = await confirm({
-                    title: `Excluir "${c.name}"?`,
-                    message: 'Todos os elementos, conexões, sessões e backups internos desta campanha serão apagados deste navegador. Um arquivo JSON será baixado antes, por segurança.',
-                    confirmLabel: 'Baixar cópia e excluir', danger: true,
-                  });
-                  if (!ok) return;
+              <ProgressBtn size="sm" variant="ghost" icon={<Download size={14} />} title="Exportar JSON" aria-label={`Exportar ${c.name}`}
+                run={() => downloadCampaign(c.id, `${slug(c.name)}.json`)} />
+              <HoldBtn size="sm" variant="ghost" icon={<Trash2 size={14} />} title="Excluir campanha" aria-label={`Excluir ${c.name} (segure)`}
+                hint="Segure para excluir a campanha inteira deste navegador. Um arquivo JSON com tudo é baixado antes, por segurança."
+                onConfirm={async () => {
                   await downloadCampaign(c.id, `${slug(c.name)}-antes-de-excluir.json`);
                   await save(() => deleteCampaign(c.id));
                   toast('Campanha excluída. A cópia em JSON foi baixada.', 'info');

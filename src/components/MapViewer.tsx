@@ -10,6 +10,7 @@ import { useCampaign } from '../lib/campaign';
 import { KINDS } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { Btn, KindIcon } from './ui';
+import { HoldBtn } from './motion';
 
 export type MapMode = 'view' | 'pin' | 'measure' | 'scale';
 export interface MapViewerHandle { focusPin: (id: Id) => void }
@@ -379,7 +380,7 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
                 {e && <Btn size="sm" variant="primary" icon={<ExternalLink size={14} />} onClick={() => props.onOpenPin(sel, 'entity')}>Abrir ficha</Btn>}
                 {target && <Btn size="sm" variant={e ? 'subtle' : 'primary'} icon={<MapIcon size={14} />} onClick={() => props.onOpenPin(sel, 'map')}>Ir ao mapa</Btn>}
                 <Btn size="sm" variant="ghost" icon={<Pencil size={14} />} onClick={() => props.onEditPin(sel)}>Editar</Btn>
-                <Btn size="sm" variant="ghost" icon={<Trash2 size={14} />} onClick={() => props.onDeletePin(sel)} aria-label="Excluir marcador" title="Excluir marcador" />
+                <HoldBtn size="sm" variant="ghost" icon={<Trash2 size={14} />} onConfirm={() => props.onDeletePin(sel)} aria-label="Excluir marcador (segure)" title="Excluir marcador" hint="Segure para excluir o marcador." />
               </div>
             </div>
           );

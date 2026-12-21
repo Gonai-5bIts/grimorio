@@ -7,12 +7,13 @@ import { useUI } from '../lib/store';
 import { save } from '../lib/save';
 import { updateCampaign, uid } from '../db/repo';
 import { createBackup, downloadAll, downloadCampaign, importFile, restoreBackup, slug } from '../db/io';
+import { HoldBtn, ProgressBtn } from '../components/motion';
 import { go } from '../lib/router';
 import { AutoText, Btn } from '../components/ui';
 
 export function SettingsPage() {
   const { campaign, relationships } = useCampaign();
-  const { toast, confirm } = useUI();
+  const { toast } = useUI();
   const file = useRef<HTMLInputElement>(null);
   const backups = useLiveQuery(() => db.backups.where('campaignId').equals(campaign.id).reverse().sortBy('createdAt'), [campaign.id]);
   const storage = useLiveQuery(async () => {
@@ -49,10 +50,9 @@ export function SettingsPage() {
               <input type="color" value={t.color} aria-label={`Cor de ${t.label}`} onChange={(e) => up({ relationTypes: types.map((x) => (x.id === t.id ? { ...x, color: e.target.value } : x)) })} />
               <AutoText value={t.label} saveKey={`rt:${t.id}`} className="grow" onCommit={(label) => up({ relationTypes: types.map((x) => (x.id === t.id ? { ...x, label } : x)) })} />
               <span className="muted small">{usage(t.id)} em uso</span>
-              <Btn size="sm" variant="ghost" icon={<X size={14} />} aria-label={`Remover tipo ${t.label}`} title="Remover tipo"
-                onClick={async () => {
-                  const n = usage(t.id);
-                  if (n && !(await confirm({ title: `Remover "${t.label}"?`, message: `${n} conexão(ões) usam este tipo. Elas continuam existindo, mas mantêm o texto "${t.label}" como rótulo livre.`, confirmLabel: 'Remover tipo', danger: true }))) return;
+              <HoldBtn size="sm" variant="ghost" icon={<X size={14} />} aria-label={`Remover tipo ${t.label} (segure)`} title="Remover tipo"
+                hint={usage(t.id) ? `Segure para remover "${t.label}". As ${usage(t.id)} conexões que o usam continuam, com o texto "${t.label}" como rótulo livre.` : `Segure para remover "${t.label}".`}
+                onConfirm={async () => {
                   await save(async () => {
                     await db.transaction('rw', [db.relationships, db.campaigns], async () => {
                       await db.relationships.where('campaignId').equals(campaign.id).filter((r) => r.typeId === t.id)
@@ -70,8 +70,8 @@ export function SettingsPage() {
         <h2>Exportar e importar</h2>
         <p className="muted small">O arquivo JSON contém tudo (inclusive imagens). Importar sempre cria uma campanha nova: nada é sobrescrito.</p>
         <div className="row gap wrap">
-          <Btn variant="primary" icon={<Download size={16} />} onClick={() => downloadCampaign(campaign.id, `${slug(campaign.name)}.json`)}>Exportar esta campanha</Btn>
-          <Btn icon={<HardDrive size={16} />} onClick={downloadAll}>Backup de todas as campanhas</Btn>
+          <ProgressBtn variant="primary" icon={<Download size={16} />} doneLabel="Exportada" run={() => downloadCampaign(campaign.id, `${slug(campaign.name)}.json`)}>Exportar esta campanha</ProgressBtn>
+          <ProgressBtn icon={<HardDrive size={16} />} doneLabel="Backup baixado" run={downloadAll}>Backup de todas as campanhas</ProgressBtn>
           <Btn icon={<Upload size={16} />} onClick={() => file.current?.click()}>Importar arquivo</Btn>
           <input ref={file} type="file" accept=".json,application/json" hidden onChange={async (e) => {
             const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
@@ -84,7 +84,7 @@ export function SettingsPage() {
       <section className="panel">
         <div className="block-head">
           <h2>Backups automáticos</h2>
-          <Btn size="sm" icon={<Save size={14} />} onClick={async () => { await save(() => createBackup(campaign.id, 'Manual')); toast('Ponto de restauração criado.'); }}>Criar agora</Btn>
+          <ProgressBtn size="sm" icon={<Save size={14} />} doneLabel="Criado" run={() => save(() => createBackup(campaign.id, 'Manual'))}>Criar agora</ProgressBtn>
         </div>
         <p className="muted small">Feitos a cada 10 minutos com a campanha aberta, ao sair dela e antes de cada exclusão (guarda os 10 últimos). Ficam neste navegador: para proteção real, exporte o JSON de vez em quando.</p>
         {backups?.length ? (

@@ -101,9 +101,9 @@
 .atlas-pop {
   position: absolute; z-index: 8; width: 280px; transform: translate(-50%, calc(-100% - 46px)); cursor: default;
   display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--surface); border: 1px solid var(--line-2);
-  border-radius: var(--radius); box-shadow: var(--shadow); animation: atlas-pop .16s var(--ease);
+  border-radius: var(--radius); box-shadow: var(--shadow); transform-origin: 50% 100%; animation: sprout .3s var(--spring-soft);
 }
-.atlas-pop.below { transform: translate(-50%, 14px); }
+.atlas-pop.below { transform: translate(-50%, 14px); transform-origin: 50% 0; }
 .atlas-pop p { margin: 0; }
 .atlas-pop-note { font-size: .86rem; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 .atlas-pop-x { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 3px; border-radius: 5px; display: grid; place-items: center; }

@@ -14,6 +14,7 @@ import { useUI } from '../lib/store';
 import { save } from '../lib/save';
 import { AutoText, Avatar, Btn, Empty, SelectField } from '../components/ui';
 import { EntityPicker } from '../components/EntityPicker';
+import { HoldBtn } from '../components/motion';
 import { MapViewer, PIN_COLORS, PinBadge, fmtNum, pinTitle, type MapViewerHandle } from '../components/MapViewer';
 import '../maps.css';
 
@@ -133,7 +134,7 @@ function MapList({ maps }: { maps: CampaignMap[] }) {
   const { over, zone } = useIntake(fromImage, fromUrl);
 
   return (
-    <div className={`page atlas-list ${over ? 'drop-over' : ''}`} {...zone}>
+    <div className={`page atlas-list reveal ${over ? 'drop-over' : ''}`} {...zone}>
       <header className="page-head">
         <div><p className="eyebrow">Mundo</p><h1>Mapas <span className="count big">{maps.length}</span></h1></div>
         <Btn variant="primary" icon={<Plus size={16} />} onClick={() => create()}>Novo mapa</Btn>
@@ -220,7 +221,6 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
     finally { setBusy(false); }
   };
   const removeImage = async () => {
-    if (!(await confirm({ title: 'Remover a imagem?', message: 'Os marcadores ficam guardados e voltam a aparecer se você enviar outra imagem.', confirmLabel: 'Remover', danger: true }))) return;
     await up({ image: '' });
     toast('Imagem removida.');
   };
@@ -266,7 +266,6 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
   };
 
   const remove = async () => {
-    if (!(await confirm({ title: `Excluir o mapa "${m.name}"?`, message: 'A imagem, os marcadores e os links deste mapa serão apagados. Os elementos ligados continuam existindo.', confirmLabel: 'Excluir', danger: true }))) return;
     await save(() => deleteMap(m.id));
     go(d.campaign.id, 'mapas');
     toast('Mapa excluído.');
@@ -276,7 +275,7 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
   const pickFile = () => fileInput.current?.click();
 
   return (
-    <div className="page atlas-editor">
+    <div className="page atlas-editor reveal">
       <header className="atlas-head">
         <nav className="atlas-crumbs" aria-label="Caminho">
           <a href={href(d.campaign.id, 'mapas')}><ArrowLeft size={14} /> Mapas</a>
@@ -285,7 +284,8 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
         </nav>
         <AutoText value={m.name} saveKey={`${m.id}:name`} onCommit={(name) => up({ name: name.trim() || 'Mapa sem nome' })} inputClass="title-input" className="grow" ariaLabel="Nome do mapa" />
         {busy && <Loader2 size={16} className="spin muted" aria-label="Processando imagem" />}
-        <Btn variant="ghost" icon={<Trash2 size={16} />} aria-label="Excluir mapa" title="Excluir mapa" onClick={remove} />
+        <HoldBtn variant="ghost" icon={<Trash2 size={16} />} aria-label="Excluir mapa (segure)" title="Excluir mapa" onConfirm={remove}
+          hint="Segure para excluir. A imagem, os marcadores e os links deste mapa serão apagados; os elementos ligados continuam existindo." />
       </header>
 
       <div className="atlas-layout">
@@ -298,7 +298,8 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
               onSaveScale={(scale) => up({ scale })}
               tools={<>
                 <Btn size="sm" variant="ghost" icon={<Upload size={15} />} onClick={pickFile} aria-label="Trocar imagem" title="Trocar imagem (também dá para arrastar ou colar)" />
-                <Btn size="sm" variant="ghost" icon={<ImageOff size={15} />} onClick={removeImage} aria-label="Remover imagem" title="Remover imagem" />
+                <HoldBtn size="sm" variant="ghost" icon={<ImageOff size={15} />} onConfirm={removeImage} aria-label="Remover imagem (segure)" title="Remover imagem"
+                  hint="Segure para remover a imagem. Os marcadores ficam guardados e voltam se você enviar outra." />
               </>}
             />
           ) : (
@@ -538,7 +539,7 @@ function PinEditor({ p, m, maps, onChange, onDelete, onClose, onCreateMap }: {
 
       <AutoText label="Nota" multiline rows={2} value={p.note} saveKey={`${m.id}:pin:${p.id}:note`} onCommit={(note) => onChange({ note })} placeholder="O que há aqui, quem guarda, perigo…" />
       <div className="row gap-sm">
-        <Btn size="sm" variant="danger" icon={<Trash2 size={14} />} onClick={onDelete}>Excluir marcador</Btn>
+        <HoldBtn size="sm" variant="danger" icon={<Trash2 size={14} />} onConfirm={onDelete} hint="Segure o botão para excluir o marcador.">Excluir marcador</HoldBtn>
         <span className="grow" />
         <Btn size="sm" onClick={onClose}>Pronto</Btn>
       </div>

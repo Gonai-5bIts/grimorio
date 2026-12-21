@@ -242,7 +242,7 @@ function MapInner() {
   const selRel = selEdge ? d.relationships.find((r) => r.id === selEdge) : undefined;
 
   return (
-    <div className="map-wrap" ref={wrap}
+    <div className="map-wrap reveal" ref={wrap}
       onDoubleClick={(ev) => {
         if (!(ev.target as HTMLElement).classList.contains('react-flow__pane')) return;
         const b = wrap.current!.getBoundingClientRect();

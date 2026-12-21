@@ -14,10 +14,23 @@ type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 export const Btn = forwardRef<HTMLButtonElement, BtnProps>(function Btn(
-  { variant = 'subtle', size = 'md', icon, children, className = '', type = 'button', ...rest }, ref,
+  { variant = 'subtle', size = 'md', icon, children, className = '', type = 'button', onPointerMove, onPointerLeave, ...rest }, ref,
 ) {
+  // botão ímã: os principais acompanham um pouco o cursor
+  const magnet = variant === 'primary' && size === 'md';
   return (
-    <button ref={ref} type={type} className={`btn btn-${variant} btn-${size} ${children ? '' : 'btn-icon'} ${className}`} {...rest}>
+    <button ref={ref} type={type} className={`btn btn-${variant} btn-${size} ${children ? '' : 'btn-icon'} ${magnet ? 'btn-magnet' : ''} ${className}`} {...rest}
+      onPointerMove={(e) => {
+        onPointerMove?.(e);
+        if (!magnet || e.pointerType !== 'mouse') return;
+        const r = e.currentTarget.getBoundingClientRect();
+        e.currentTarget.style.setProperty('--mx', `${((e.clientX - r.left) / r.width - 0.5) * 10}px`);
+        e.currentTarget.style.setProperty('--my', `${((e.clientY - r.top) / r.height - 0.5) * 8}px`);
+      }}
+      onPointerLeave={(e) => {
+        onPointerLeave?.(e);
+        if (magnet) { e.currentTarget.style.removeProperty('--mx'); e.currentTarget.style.removeProperty('--my'); }
+      }}>
       {icon}
       {children && <span>{children}</span>}
     </button>
