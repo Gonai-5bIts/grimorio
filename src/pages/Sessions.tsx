@@ -3,13 +3,14 @@ import {
   CalendarDays, Plus, Trash2, ArrowLeft, Check, Clock, PauseCircle, X, Target, Zap, History, Link2,
 } from 'lucide-react';
 import type { ItemStatus, Session, SessionItem } from '../db/types';
-import { useCampaign } from '../lib/campaign';
+import { useCampaign, useLinkSuggest } from '../lib/campaign';
 import { useUI } from '../lib/store';
 import { save } from '../lib/save';
 import { createSession, deleteSession, updateSession, uid } from '../db/repo';
 import { go, href, useRoute } from '../lib/router';
 import { AutoText, Avatar, Btn, Empty } from '../components/ui';
 import { EntityPicker } from '../components/EntityPicker';
+import { SessionSecrets } from '../components/Secrets';
 
 const STATUS: Record<ItemStatus, { label: string; icon: typeof Check; next: ItemStatus }> = {
   planned: { label: 'Planejado', icon: Clock, next: 'done' },
@@ -66,6 +67,7 @@ function SessionEditor({ s }: { s: Session }) {
   const { openEntity, confirm, toast } = useUI();
   const [linking, setLinking] = useState(false);
   const up = (patch: Partial<Session>) => save(() => updateSession(s.id, patch));
+  const suggest = useLinkSuggest();
   const prev = d.sessions.filter((x) => x.number < s.number).sort((a, b) => b.number - a.number)[0];
   const linked = s.linkedIds.map((id) => d.byId.get(id)).filter(Boolean) as NonNullable<ReturnType<typeof d.byId.get>>[];
 
@@ -145,7 +147,7 @@ function SessionEditor({ s }: { s: Session }) {
           <div>
             {itemList('objective', 'Objetivos', Target)}
             {itemList('event', 'Eventos planejados', Zap)}
-            <AutoText label="Preparação" multiline rows={4} value={s.prep} saveKey={`${s.id}:prep`} onCommit={(prep) => up({ prep })} placeholder="Mapas, música, falas de NPC, estatísticas…" />
+            <AutoText label="Preparação" multiline rows={4} value={s.prep} saveKey={`${s.id}:prep`} onCommit={(prep) => up({ prep })} suggest={suggest} placeholder="Mapas, música, falas de NPC, estatísticas…" />
           </div>
           <div>
             <section className="block">
@@ -165,13 +167,14 @@ function SessionEditor({ s }: { s: Session }) {
                 </ul>
               ) : !linking && <p className="muted small">Nada vinculado.</p>}
             </section>
-            <AutoText label="Anotações do mestre" multiline rows={4} value={s.notes} saveKey={`${s.id}:notes`} onCommit={(notes) => up({ notes })} />
+            <SessionSecrets s={s} />
+            <AutoText label="Anotações do mestre" multiline rows={4} value={s.notes} saveKey={`${s.id}:notes`} onCommit={(notes) => up({ notes })} suggest={suggest} />
           </div>
         </div>
 
         <div className="session-cols">
-          <AutoText label="Resumo da sessão" multiline rows={4} value={s.summary} saveKey={`${s.id}:summary`} onCommit={(summary) => up({ summary })} placeholder="O que aconteceu (preencha depois de jogar)" />
-          <AutoText label="Acontecimentos importantes" multiline rows={4} value={s.highlights} saveKey={`${s.id}:hl`} onCommit={(highlights) => up({ highlights })} placeholder="Decisões, mortes, segredos revelados…" />
+          <AutoText label="Resumo da sessão" multiline rows={4} value={s.summary} saveKey={`${s.id}:summary`} onCommit={(summary) => up({ summary })} suggest={suggest} placeholder="O que aconteceu (preencha depois de jogar)" />
+          <AutoText label="Acontecimentos importantes" multiline rows={4} value={s.highlights} saveKey={`${s.id}:hl`} onCommit={(highlights) => up({ highlights })} suggest={suggest} placeholder="Decisões, mortes, segredos revelados…" />
         </div>
       </div>
     </article>

@@ -7,6 +7,7 @@ import { createEntity, createSession } from '../db/repo';
 import { go, href } from '../lib/router';
 import { Avatar, KindIcon, relTime } from '../components/ui';
 import type { EntityKind } from '../db/types';
+import { SecretsPanel } from '../components/Secrets';
 
 export function Overview() {
   const { campaign, entities, sessions } = useCampaign();
@@ -118,6 +119,8 @@ export function Overview() {
             </ul>
           ) : <p className="muted small">Marque elementos com a estrela para fixá-los aqui.</p>}
         </section>
+
+        <SecretsPanel />
 
         <section className="panel stats">
           {KIND_ORDER.map((k) => (

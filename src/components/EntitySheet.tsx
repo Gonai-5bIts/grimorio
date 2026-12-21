@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, X, Star, Trash2, Lock, Printer, Plus, Link2, Network, Eye, Pencil, ChevronRight, CalendarDays, EyeOff,
+  ArrowLeft, X, Star, Trash2, Lock, Printer, Plus, Link2, Network, Eye, Pencil, ChevronRight, CalendarDays, EyeOff, Quote, KeyRound, Search as SearchIcon,
 } from 'lucide-react';
-import type { Entity, Id } from '../db/types';
-import { useCampaign, connectionsOf, ancestry, type Connection } from '../lib/campaign';
+import type { Entity, Id, SecretItem } from '../db/types';
+import { useCampaign, connectionsOf, ancestry, useLinkSuggest, type Connection } from '../lib/campaign';
+import { secretsOf } from '../lib/links';
 import { KINDS } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { save } from '../lib/save';
 import {
-  createEntity, createRelationship, deleteEntity, deleteRelationship, updateEntity, uid,
+  createEntity, createRelationship, deleteEntity, deleteRelationship, renameLinks, updateEntity, uid,
 } from '../db/repo';
 import { go } from '../lib/router';
 import { createBackup } from '../db/io';
@@ -18,6 +19,7 @@ import {
   AutoText, Avatar, Btn, ImagePicker, KindChip, SelectField, TagInput, fmtDate, relTime,
 } from './ui';
 import { EntityPicker } from './EntityPicker';
+import { CLUES_GOAL } from './Secrets';
 
 export function Drawer() {
   const { drawer, drawerBack, closeDrawer } = useUI();
@@ -62,6 +64,25 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
   const chain = ancestry(e, d);
   const allTags = useMemo(() => [...new Set(d.entities.flatMap((x) => x.tags))].sort(), [d.entities]);
   const resolve = (name: string) => d.entities.find((x) => norm(x.name) === norm(name));
+  const suggest = useLinkSuggest();
+  // Renomeou? Os [[links]] para o nome antigo passam a usar o novo. Espera o nome
+  // parar de mudar (ou a ficha fechar) para não seguir cada letra digitada.
+  const baseName = useRef(e.name);
+  const curName = useRef(e.name);
+  curName.current = e.name;
+  const syncLinks = useRef(() => {});
+  syncLinks.current = () => {
+    const old = baseName.current; const nw = curName.current;
+    if (old === nw) return;
+    baseName.current = nw;
+    void save(() => renameLinks(e.id, old, nw)).then((n) => { if (n) toast(`${n} texto(s) que citavam "${old}" atualizados.`, 'info'); });
+  };
+  useEffect(() => {
+    if (e.name === baseName.current) return;
+    const t = setTimeout(() => syncLinks.current(), 1500);
+    return () => clearTimeout(t);
+  }, [e.name]);
+  useEffect(() => () => syncLinks.current(), []);
 
   const remove = async () => {
     const n = conns.filter((c) => c.source === 'rel').length;
@@ -114,7 +135,7 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
         </div>
 
         <AutoText label={e.kind === 'note' ? 'Resumo' : 'Descrição'} multiline rows={2} value={e.summary}
-          saveKey={`${e.id}:summary`} onCommit={(summary) => up({ summary })} placeholder="Uma ou duas linhas que aparecem no cartão e no mapa" />
+          saveKey={`${e.id}:summary`} onCommit={(summary) => up({ summary })} suggest={suggest} placeholder="Uma ou duas linhas que aparecem no cartão e no mapa" />
 
         {def.hasContent && (
           <section className="block">
@@ -129,9 +150,9 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
                   {e.content ? <Markdown text={e.content} resolve={resolve} open={(x) => openEntity(x.id)} /> : <p className="muted">Vazio. Clique em Editar.</p>}
                 </div>
               : <>
-                  <AutoText multiline rows={8} value={e.content} saveKey={`${e.id}:content`} onCommit={(content) => up({ content })}
+                  <AutoText multiline rows={8} value={e.content} saveKey={`${e.id}:content`} onCommit={(content) => up({ content })} suggest={suggest}
                     placeholder={'Escreva livremente.\n# Título   - lista   **negrito**   *itálico*   > citação\n[[Nome de um elemento]] cria um link para ele.'} />
-                  <p className="hint">Dica: <code>[[Nome]]</code> vira link para o elemento.</p>
+                  <p className="hint">Dica: digite <code>[[</code> para citar outro elemento.</p>
                 </>}
           </section>
         )}
@@ -163,8 +184,11 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
             </Btn>
           </div>
           {showSecret
-            ? <AutoText multiline rows={2} value={e.secret} saveKey={`${e.id}:secret`} onCommit={(secret) => up({ secret })}
-                placeholder="Informações que os jogadores não podem ver" />
+            ? <>
+                <AutoText multiline rows={2} value={e.secret} saveKey={`${e.id}:secret`} onCommit={(secret) => up({ secret })} suggest={suggest}
+                  ariaLabel="Observações secretas" placeholder="Informações que os jogadores não podem ver" />
+                <SecretList e={e} up={up} suggest={suggest} />
+              </>
             : <p className="muted small">Oculto — útil quando a tela está à vista dos jogadores.</p>}
         </section>
 
@@ -174,6 +198,8 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
         </section>
 
         <Connections e={e} conns={conns} />
+
+        <MentionedIn e={e} />
 
         {sessions.length > 0 && (
           <section className="block">
@@ -192,6 +218,90 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
           Criado em {fmtDate(e.createdAt)} · atualizado {relTime(e.updatedAt)}
         </footer>
       </div>
+    </div>
+  );
+}
+
+function MentionedIn({ e }: { e: Entity }) {
+  const d = useCampaign();
+  const { openEntity } = useUI();
+  const m = d.mentions.get(e.id);
+  if (!m || (!m.entities.length && !m.sessions.length)) return null;
+  return (
+    <section className="block">
+      <h4><Quote size={14} /> Citado em <span className="count">{m.entities.length + m.sessions.length}</span></h4>
+      <ul className="link-list">
+        {m.entities.map((o) => (
+          <li key={o.id}><button type="button" className="link-row" onClick={() => openEntity(o.id)}>
+            <Avatar e={o} size={22} /><span className="grow">{o.name}</span><span className="muted small">{KINDS[o.kind].label}</span>
+          </button></li>
+        ))}
+        {m.sessions.map((s) => (
+          <li key={s.id}><button type="button" className="link-row" onClick={() => go(e.campaignId, 'sessoes', s.id)}>
+            <span className="session-num">{s.number}</span><span className="grow">{s.title}</span><span className="muted small">Sessão</span>
+          </button></li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function SecretList({ e, up, suggest }: { e: Entity; up: (p: Partial<Entity>) => void; suggest: (q: string) => string[] }) {
+  const d = useCampaign();
+  const { openEntity } = useUI();
+  const [picking, setPicking] = useState<Id | null>(null);
+  const list = secretsOf(e);
+  const set = (id: Id, patch: Partial<SecretItem>) => up({ secrets: list.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
+  const lastPlayed = [...d.sessions].filter((s) => s.status === 'done').sort((a, b) => b.number - a.number)[0];
+  const add = () => up({ secrets: [...list, { id: uid(), text: '', clueIds: [], revealed: false, revealedIn: null }] });
+  return (
+    <div className="secret-list">
+      <div className="block-head">
+        <h5><KeyRound size={13} /> Segredos a descobrir <span className="count">{list.length}</span></h5>
+        <Btn size="sm" variant="ghost" icon={<Plus size={14} />} onClick={add}>Segredo</Btn>
+      </div>
+      {list.length === 0 && <p className="muted small">Algo que os jogadores podem descobrir. Ligue cada um a {CLUES_GOAL} pistas (lugares, pessoas ou objetos onde ele aparece) para a trama não travar.</p>}
+      <ul>
+        {list.map((x) => {
+          const clues = x.clueIds.map((c) => d.byId.get(c)).filter(Boolean) as Entity[];
+          const low = !x.revealed && clues.length < CLUES_GOAL;
+          return (
+            <li key={x.id} className={`secret-item ${x.revealed ? 'is-revealed' : ''}`}>
+              <div className="row gap">
+                <AutoText value={x.text} saveKey={`${e.id}:sec:${x.id}`} onCommit={(text) => set(x.id, { text })} className="grow"
+                  placeholder="Ex.: Lira é irmã do capitão" ariaLabel="Texto do segredo" suggest={suggest} autoFocus={!x.text} />
+                <Btn size="sm" variant={x.revealed ? 'subtle' : 'ghost'} icon={x.revealed ? <Eye size={14} /> : <EyeOff size={14} />} aria-pressed={x.revealed}
+                  onClick={() => set(x.id, { revealed: !x.revealed, revealedIn: !x.revealed ? lastPlayed?.id ?? null : null })}
+                  title={x.revealed ? 'Revelado aos jogadores. Clique para desfazer' : 'Marcar como revelado'}>{x.revealed ? 'Revelado' : 'Oculto'}</Btn>
+                <Btn size="sm" variant="ghost" icon={<X size={14} />} aria-label="Remover segredo" title="Remover segredo"
+                  onClick={() => up({ secrets: list.filter((y) => y.id !== x.id) })} />
+              </div>
+              <div className="clue-row">
+                <span className={`clue-count ${low ? 'low' : ''}`} title={low ? `A regra das ${CLUES_GOAL} pistas sugere pelo menos ${CLUES_GOAL}` : undefined}>
+                  <SearchIcon size={12} /> {clues.length}/{CLUES_GOAL} pistas
+                </span>
+                {clues.map((c) => (
+                  <span key={c.id} className="linked-chip">
+                    <button type="button" onClick={() => openEntity(c.id)}><Avatar e={c} size={18} />{c.name}</button>
+                    <button type="button" className="x" aria-label={`Remover pista ${c.name}`} title="Remover pista"
+                      onClick={() => set(x.id, { clueIds: x.clueIds.filter((y) => y !== c.id) })}><X size={11} /></button>
+                  </span>
+                ))}
+                <Btn size="sm" variant="ghost" icon={picking === x.id ? <X size={13} /> : <Plus size={13} />} onClick={() => setPicking(picking === x.id ? null : x.id)}>
+                  {picking === x.id ? 'Fechar' : 'Pista'}
+                </Btn>
+                {x.revealed && (
+                  <select className="input input-sm" aria-label="Revelado na sessão" value={x.revealedIn ?? ''} onChange={(ev) => set(x.id, { revealedIn: ev.target.value || null })}>
+                    <option value="">sessão não anotada</option>
+                    {[...d.sessions].sort((a, b) => b.number - a.number).map((s) => <option key={s.id} value={s.id}>na sessão {s.number}</option>)}
+                  </select>
+                )}
+              </div>
+              {picking === x.id && <EntityPicker exclude={[e.id, ...x.clueIds]} onPick={(c) => set(x.id, { clueIds: [...x.clueIds, c.id] })} />}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

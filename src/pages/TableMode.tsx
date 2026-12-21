@@ -9,6 +9,7 @@ import { createSession, uid, updateSession } from '../db/repo';
 import { go, useRoute } from '../lib/router';
 import { searchAll } from '../lib/search';
 import { Avatar, Btn, Empty, KindChip } from '../components/ui';
+import { SessionSecrets } from '../components/Secrets';
 
 const STATUS: Record<ItemStatus, { label: string; icon: typeof Check; next: ItemStatus }> = {
   planned: { label: 'Planejado', icon: Clock, next: 'done' },
@@ -154,6 +155,7 @@ function Table({ s }: { s: Session }) {
                 </li>
               ))}
             </ul>
+            {secrets && <SessionSecrets s={s} compact />}
           </section>
 
           <section className="panel">

@@ -32,6 +32,7 @@ export function normed(e: Entity): Normed {
     e.summary, e.content, e.secret,
     ...Object.entries(e.fields).filter(([k]) => !KINDS[e.kind].fields.find((f) => f.key === k)?.ref).map(([, v]) => v),
     ...e.customFields.map((f) => `${f.label}: ${f.value}`),
+    ...(e.secrets ?? []).map((x) => x.text),
   ].filter(Boolean);
   const n: Normed = {
     u: e.updatedAt,

@@ -6,6 +6,7 @@ import {
 } from './types';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
 import { withoutHistory } from '../lib/history';
+import { secretsOf } from '../lib/links';
 import { isQuotaError } from '../lib/save';
 
 export async function exportCampaign(campaignId: Id): Promise<CampaignExport> {
@@ -56,6 +57,10 @@ function sanitizeEntity(e: Record<string, any>, now: number): Entity {
     customFields: (Array.isArray(e.customFields) ? e.customFields : []).filter(isObj).map((f) => ({
       id: str(f.id) || uid(), label: str(f.label), value: str(f.value), ...(f.secret ? { secret: true } : {}),
     })),
+    secrets: (Array.isArray(e.secrets) ? e.secrets : []).filter(isObj).map((x) => ({
+      id: str(x.id) || uid(), text: str(x.text), clueIds: strArr(x.clueIds), revealed: !!x.revealed,
+      revealedIn: typeof x.revealedIn === 'string' ? x.revealedIn : null,
+    })),
     tags: strArr(e.tags), favorite: !!e.favorite, parentId: typeof e.parentId === 'string' ? e.parentId : null, pos,
     createdAt: num(e.createdAt, now), updatedAt: num(e.updatedAt, now),
   };
@@ -99,7 +104,13 @@ export function validateExport(input: unknown): CampaignExport {
       typeId: typeof r.typeId === 'string' ? r.typeId : null, label: str(r.label),
       createdAt: num(r.createdAt, now), updatedAt: num(r.updatedAt, now),
     }));
-  const sessions = v.sessions.filter(isObj).map((s: Record<string, any>, i: number) => sanitizeSession(s, i, now));
+  const sids = new Set<string>();
+  const sessions = v.sessions.filter(isObj).map((s: Record<string, any>, i: number) => {
+    const x = sanitizeSession(s, i, now);
+    if (sids.has(x.id)) x.id = uid(); // ids repetidos ganham um novo (segredos apontam para o primeiro)
+    sids.add(x.id);
+    return x;
+  });
   const c = v.campaign;
   const campaign: Campaign = {
     id: str(c.id), name: c.name, description: str(c.description), system: str(c.system),
@@ -126,19 +137,24 @@ async function importCampaignRaw(raw: unknown, nameSuffix: string): Promise<Id> 
     const nid = uid(); map.set(t.id, nid); return { ...t, id: nid };
   });
 
+  const sessionIds = new Map<Id, Id>(data.sessions.map((s) => [s.id, uid()]));
   const images: EntityImage[] = [];
   const entities: Entity[] = data.entities.map((e) => {
     const fields = { ...e.fields };
     KINDS[e.kind].fields.filter((f) => f.ref).forEach((f) => { if (fields[f.key]) fields[f.key] = m(fields[f.key]) ?? ''; });
     const id = map.get(e.id)!;
     if (e.image) images.push({ id, campaignId, data: e.image, updatedAt: e.updatedAt });
-    return { ...e, id, campaignId, fields, parentId: m(e.parentId), image: '' };
+    const secrets = secretsOf(e).map((x) => ({
+      ...x, id: uid(), clueIds: x.clueIds.map((c) => map.get(c)).filter(Boolean) as Id[],
+      revealedIn: x.revealedIn ? sessionIds.get(x.revealedIn) ?? null : null,
+    }));
+    return { ...e, id, campaignId, fields, secrets, parentId: m(e.parentId), image: '' };
   });
   const relationships = data.relationships
     .filter((r) => map.has(r.sourceId) && map.has(r.targetId))
     .map((r) => ({ ...r, id: uid(), campaignId, sourceId: map.get(r.sourceId)!, targetId: map.get(r.targetId)!, typeId: m(r.typeId) }));
   const sessions = data.sessions.map((s) => ({
-    ...s, id: uid(), campaignId,
+    ...s, id: sessionIds.get(s.id)!, campaignId,
     linkedIds: s.linkedIds.map((x) => map.get(x)).filter(Boolean) as Id[],
   }));
 

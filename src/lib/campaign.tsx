@@ -1,8 +1,10 @@
-import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/db';
 import type { Campaign, Entity, Id, Relationship, RelationType, Session } from '../db/types';
 import { KINDS } from './kinds';
+import { buildMentions, type Mentions } from './links';
+import { normed, norm } from './search';
 
 export interface CampaignData {
   campaign: Campaign;
@@ -13,6 +15,8 @@ export interface CampaignData {
   relType: (id: Id | null) => RelationType | undefined;
   /** conexões de cada elemento, calculadas uma vez por mudança nos dados */
   conns: Map<Id, Connection[]>;
+  /** quem cita cada elemento com [[Nome]] */
+  mentions: Map<Id, Mentions>;
 }
 
 const Ctx = createContext<CampaignData | null>(null);
@@ -41,7 +45,7 @@ export function CampaignProvider({ id, children, notFound }: { id: Id; children:
     const byId = new Map(entities.map((e) => [e.id, e]));
     const types = new Map(campaign.relationTypes.map((t) => [t.id, t]));
     const relType = (tid: Id | null) => (tid ? types.get(tid) : undefined);
-    return { campaign, entities, byId, relationships, sessions, relType, conns: buildConnections(entities, byId, relationships, relType) };
+    return { campaign, entities, byId, relationships, sessions, relType, conns: buildConnections(entities, byId, relationships, relType), mentions: buildMentions(entities, sessions) };
   }, [campaign, entities, relationships, sessions]);
 
   if (campaign === undefined) return <>{notFound}</>;
@@ -53,6 +57,20 @@ export function useCampaign() {
   const v = useContext(Ctx);
   if (!v) throw new Error('useCampaign fora de CampaignProvider');
   return v;
+}
+
+/** Sugestões para o "[[" dos campos de texto: nomes que começam com o digitado vêm primeiro. */
+export function useLinkSuggest() {
+  const { entities } = useCampaign();
+  return useCallback((q: string) => {
+    const n = norm(q.trim());
+    const starts: string[] = []; const has: string[] = [];
+    for (const e of entities) {
+      const name = normed(e).name;
+      if (name.startsWith(n)) starts.push(e.name); else if (n && name.includes(n)) has.push(e.name);
+    }
+    return [...new Set([...starts.sort((a, b) => a.length - b.length), ...has])];
+  }, [entities]);
 }
 
 export interface Connection {

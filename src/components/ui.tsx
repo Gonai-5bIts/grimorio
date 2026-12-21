@@ -5,6 +5,7 @@ import { X, ImagePlus, Trash2 } from 'lucide-react';
 import type { Entity, EntityKind } from '../db/types';
 import { KINDS } from '../lib/kinds';
 import { debounced } from '../lib/save';
+import { pendingLink } from '../lib/links';
 
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: 'primary' | 'ghost' | 'danger' | 'subtle';
@@ -45,31 +46,62 @@ export function Avatar({ e, size = 40 }: { e: Pick<Entity, 'kind' | 'image' | 'n
   );
 }
 
-/** Campo de texto com salvamento automático (debounce + ao sair do campo). */
+/** Campo de texto com salvamento automático (debounce + ao sair do campo).
+ *  Com `suggest`, digitar "[[" abre a lista de elementos para criar um link. */
 export function AutoText({
-  value, onCommit, saveKey, multiline, label, placeholder, className = '', rows = 3, autoFocus, inputClass = '',
+  value, onCommit, saveKey, multiline, label, placeholder, className = '', rows = 3, autoFocus, inputClass = '', suggest, ariaLabel,
 }: {
   value: string; onCommit: (v: string) => void; saveKey: string; multiline?: boolean; label?: string;
   placeholder?: string; className?: string; rows?: number; autoFocus?: boolean; inputClass?: string;
+  suggest?: (q: string) => string[]; ariaLabel?: string;
 }) {
   const [v, setV] = useState(value);
   const focused = useRef(false);
   const latest = useRef(value);
   const id = useId();
   useEffect(() => { if (!focused.current) setV(value); latest.current = value; }, [value]);
-  const change = (nv: string) => {
-    setV(nv);
-    debounced(saveKey, () => { if (nv !== latest.current) onCommit(nv); });
+  const [sug, setSug] = useState<{ start: number; end: number; items: string[]; active: number } | null>(null);
+  const caretAfter = useRef<number | null>(null);
+  const el = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  const commitLater = (nv: string) => debounced(saveKey, () => { if (nv !== latest.current) onCommit(nv); });
+  const look = (text: string, caret: number) => {
+    const p = suggest ? pendingLink(text, caret) : null;
+    const items = p ? suggest!(p.query).slice(0, 6) : [];
+    setSug(p && items.length ? { start: p.start, end: caret, items, active: 0 } : null);
   };
+  const change = (nv: string, caret: number) => { setV(nv); commitLater(nv); look(nv, caret); };
+  const pick = (name: string) => {
+    if (!sug) return;
+    const rest = v.slice(sug.end);
+    const tail = rest.startsWith(']]') ? '' : ']]';
+    const nv = v.slice(0, sug.start) + name + tail + rest;
+    caretAfter.current = sug.start + name.length + 2;
+    setSug(null); setV(nv); commitLater(nv);
+  };
+  useEffect(() => {
+    if (caretAfter.current == null || !el.current) return;
+    el.current.setSelectionRange(caretAfter.current, caretAfter.current); caretAfter.current = null;
+  }, [v]);
+  const listId = `${id}-links`;
   const common = {
-    id, value: v, placeholder, autoFocus, className: `input ${inputClass}`,
+    id, value: v, placeholder, autoFocus, className: `input ${inputClass}`, 'aria-label': ariaLabel,
     onFocus: (ev: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       focused.current = true;
       if (autoFocus) ev.target.select(); // nome provisório: digitar já substitui
     },
-    onBlur: () => { focused.current = false; },
+    onBlur: () => { focused.current = false; setSug(null); },
+    onChange: (ev: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => change(ev.target.value, ev.target.selectionStart ?? ev.target.value.length),
+    onKeyDown: (ev: React.KeyboardEvent) => {
+      if (!sug) return;
+      const n = sug.items.length;
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        ev.preventDefault(); setSug({ ...sug, active: (sug.active + (ev.key === 'ArrowDown' ? 1 : n - 1)) % n });
+      } else if (ev.key === 'Enter' || ev.key === 'Tab') { ev.preventDefault(); pick(sug.items[sug.active]); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); setSug(null); }
+    },
+    ...(suggest ? { 'aria-autocomplete': 'list' as const, 'aria-controls': sug ? listId : undefined, 'aria-activedescendant': sug ? `${listId}-${sug.active}` : undefined } : {}),
   };
-  const ta = useRef<HTMLTextAreaElement>(null);
+  const ta = el;
   useEffect(() => { // altura automática
     const el = ta.current; if (!el) return;
     el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight + 2, 640)}px`;
@@ -77,9 +109,17 @@ export function AutoText({
   return (
     <div className={`field ${className}`}>
       {label && <label htmlFor={id}>{label}</label>}
-      {multiline
-        ? <textarea ref={ta} rows={rows} {...common} onChange={(e) => change(e.target.value)} />
-        : <input {...common} onChange={(e) => change(e.target.value)} />}
+      <div className="autotext-wrap">
+        {multiline ? <textarea ref={el} rows={rows} {...common} /> : <input ref={el} {...common} />}
+        {sug && (
+          <ul className="link-suggest" id={listId} role="listbox" aria-label="Elementos para citar">
+            {sug.items.map((n, i) => (
+              <li key={n} id={`${listId}-${i}`} role="option" aria-selected={i === sug.active}
+                onMouseDown={(ev) => { ev.preventDefault(); pick(n); }}>{n}</li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

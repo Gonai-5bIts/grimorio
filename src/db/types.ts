@@ -21,6 +21,16 @@ export interface CustomField {
   secret?: boolean;
 }
 
+/** Segredo da trama que os jogadores podem descobrir. Pistas = elementos onde ele pode ser achado
+ *  (regra das 3 pistas: cada conclusão importante deve ter pelo menos três caminhos). */
+export interface SecretItem {
+  id: Id;
+  text: string;
+  clueIds: Id[];
+  revealed: boolean;
+  revealedIn: Id | null; // sessão em que foi revelado
+}
+
 export interface Campaign {
   id: Id;
   name: string;
@@ -48,6 +58,7 @@ export interface Entity {
   fields: Record<string, string>; // campos padrão do tipo (ver kinds.ts)
   content: string; // texto longo (anotações) em markdown simples
   secret: string; // observações privadas do mestre
+  secrets?: SecretItem[]; // ausente em dados antigos: use secretsOf(e)
   customFields: CustomField[];
   tags: string[];
   favorite: boolean;

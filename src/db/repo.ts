@@ -4,6 +4,8 @@ import type {
   Campaign, Entity, EntityKind, Id, Relationship, Session,
 } from './types';
 import { DEFAULT_RELATION_TYPES, KINDS } from '../lib/kinds';
+import { renameInText, secretsOf } from '../lib/links';
+import { norm } from '../lib/search';
 
 export const uid = (): Id => crypto.randomUUID();
 const now = () => Date.now();
@@ -41,7 +43,7 @@ async function deleteCampaignRaw(id: Id) {
 export function blankEntity(campaignId: Id, kind: EntityKind, patch: Partial<Entity> = {}): Entity {
   return {
     id: uid(), campaignId, kind, name: '', category: KINDS[kind].defaultCategory ?? KINDS[kind].categories[0] ?? '',
-    image: '', summary: '', fields: {}, content: '', secret: '', customFields: [], tags: [],
+    image: '', summary: '', fields: {}, content: '', secret: '', secrets: [], customFields: [], tags: [],
     favorite: false, parentId: null, pos: null, createdAt: now(), updatedAt: now(),
     ...patch,
   };
@@ -73,6 +75,43 @@ export async function updateEntity(id: Id, patch: Partial<Entity>) {
 async function writeImage(e: Pick<Entity, 'id' | 'campaignId'>, data: string) {
   if (data) await db.images.put({ id: e.id, campaignId: e.campaignId, data, updatedAt: now() });
   else await db.images.delete(e.id);
+}
+
+/**
+ * Depois de renomear um elemento, atualiza os [[links]] que citavam o nome antigo.
+ * Se outro elemento ainda usa o nome antigo, os links continuam valendo para ele: nada muda.
+ */
+export async function renameLinks(id: Id, oldName: string, newName: string): Promise<number> {
+  const e = await db.entities.get(id);
+  if (!e || norm(oldName.trim()) === norm(newName.trim())) return 0;
+  let changed = 0;
+  await db.transaction('rw', [db.entities, db.sessions, db.campaigns], async () => {
+    const all = await db.entities.where('campaignId').equals(e.campaignId).toArray();
+    if (all.some((o) => o.id !== id && norm(o.name.trim()) === norm(oldName.trim()))) return;
+    const fix = (t: string) => renameInText(t, oldName, newName);
+    for (const o of all) {
+      const refs = new Set(KINDS[o.kind].fields.filter((f) => f.ref).map((f) => f.key));
+      const patch: Partial<Entity> = {
+        summary: fix(o.summary), content: fix(o.content), secret: fix(o.secret),
+        fields: Object.fromEntries(Object.entries(o.fields).map(([k, v]) => [k, refs.has(k) ? v : fix(v)])),
+        customFields: o.customFields.map((f) => ({ ...f, value: fix(f.value) })),
+        secrets: secretsOf(o).map((x) => ({ ...x, text: fix(x.text) })),
+      };
+      if (JSON.stringify(patch) !== JSON.stringify({
+        summary: o.summary, content: o.content, secret: o.secret, fields: o.fields, customFields: o.customFields, secrets: secretsOf(o),
+      })) { await db.entities.update(o.id, patch); changed++; }
+    }
+    for (const s of await db.sessions.where('campaignId').equals(e.campaignId).toArray()) {
+      const patch = {
+        prep: fix(s.prep), notes: fix(s.notes), summary: fix(s.summary), highlights: fix(s.highlights),
+        items: s.items.map((i) => ({ ...i, text: fix(i.text) })),
+      };
+      if (JSON.stringify(patch) !== JSON.stringify({ prep: s.prep, notes: s.notes, summary: s.summary, highlights: s.highlights, items: s.items })) {
+        await db.sessions.update(s.id, patch); changed++;
+      }
+    }
+  });
+  return changed;
 }
 
 /** posição no mapa: não conta como "modificação" na atividade recente */
@@ -107,6 +146,8 @@ export async function deleteEntity(id: Id) {
         patch.fields = { ...o.fields };
         refKeys.forEach((k) => { if (patch.fields![k] === id) patch.fields![k] = ''; });
       }
+      const sec = secretsOf(o);
+      if (sec.some((x) => x.clueIds.includes(id))) patch.secrets = sec.map((x) => ({ ...x, clueIds: x.clueIds.filter((c) => c !== id) }));
       if (Object.keys(patch).length) await db.entities.update(o.id, patch);
     }
     const sessions = await db.sessions.where('campaignId').equals(e.campaignId).toArray();
@@ -157,4 +198,15 @@ export async function updateSession(id: Id, patch: Partial<Session>) {
   if (s) await touchCampaign(s.campaignId);
 }
 
-export const deleteSession = (id: Id) => db.sessions.delete(id);
+/** Exclui a sessão; segredos revelados nela continuam revelados, só perdem a data. */
+export async function deleteSession(id: Id) {
+  const s = await db.sessions.get(id);
+  if (!s) return;
+  await db.transaction('rw', [db.entities, db.sessions], async () => {
+    for (const o of await db.entities.where('campaignId').equals(s.campaignId).toArray()) {
+      const sec = secretsOf(o);
+      if (sec.some((x) => x.revealedIn === id)) await db.entities.update(o.id, { secrets: sec.map((x) => (x.revealedIn === id ? { ...x, revealedIn: null } : x)) });
+    }
+    await db.sessions.delete(id);
+  });
+}
