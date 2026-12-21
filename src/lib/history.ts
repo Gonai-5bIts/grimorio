@@ -6,7 +6,7 @@ import type { Id } from '../db/types';
 // de cada registro tocado; gravações seguidas (ex.: digitação) viram um passo só.
 // Assim exclusões em cascata, conexões e sessões voltam juntas.
 
-type TableName = 'entities' | 'images' | 'relationships' | 'sessions' | 'campaigns';
+type TableName = 'entities' | 'images' | 'maps' | 'mapImages' | 'relationships' | 'sessions' | 'campaigns';
 interface Change { table: TableName; key: Id; before: any | null; name?: string }
 interface Step { campaignId: Id; label: string; changes: Change[] }
 
@@ -29,6 +29,9 @@ function labelOf(changes: Change[]): string {
   const edited = ents.find((c) => c.before);
   if (edited) return `edição de "${edited.before.name || 'sem nome'}"`;
   if (changes.some((c) => c.table === 'images')) return 'imagem';
+  const mp = changes.find((c) => c.table === 'maps');
+  if (mp) return mp.before ? `mapa "${mp.before.name || 'sem nome'}"` : 'criação de mapa';
+  if (changes.some((c) => c.table === 'mapImages')) return 'imagem do mapa';
   if (changes.some((c) => c.table === 'relationships')) return 'conexão';
   const s = changes.find((c) => c.table === 'sessions');
   if (s) return s.before ? `sessão ${s.before.number}` : 'criação de sessão';
@@ -68,7 +71,7 @@ let installed = false;
 /** Liga os ganchos uma vez (chamado em main.tsx). */
 export function installHistory() {
   if (installed) return; installed = true;
-  for (const t of ['entities', 'images', 'relationships', 'sessions'] as const) {
+  for (const t of ['entities', 'images', 'maps', 'mapImages', 'relationships', 'sessions'] as const) {
     const table = db.table(t);
     table.hook('creating', (key, obj) => { record(t, (key ?? obj.id) as Id, null, obj.campaignId, false, obj.name); });
     table.hook('updating', (_m, key, obj) => { record(t, key as Id, obj, (obj as any).campaignId); });
@@ -85,7 +88,7 @@ export async function withoutHistory<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 async function apply(step: Step): Promise<Step> {
-  return withoutHistory(() => db.transaction('rw', [db.entities, db.images, db.relationships, db.sessions, db.campaigns], async () => {
+  return withoutHistory(() => db.transaction('rw', [db.entities, db.images, db.maps, db.mapImages, db.relationships, db.sessions, db.campaigns], async () => {
     const inverse: Change[] = [];
     for (const c of [...step.changes].reverse()) {
       const t = db.table(c.table);

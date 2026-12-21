@@ -1,7 +1,7 @@
 import { db } from './db';
-import { uid } from './repo';
+import { safeUrl, uid } from './repo';
 import {
-  EXPORT_FORMAT, EXPORT_VERSION, type Campaign, type CampaignExport, type Entity, type EntityImage, type Id,
+  EXPORT_FORMAT, EXPORT_VERSION, type Campaign, type CampaignExport, type CampaignMap, type MapImage, type Entity, type EntityImage, type Id,
   type Relationship, type Session,
 } from './types';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
@@ -12,17 +12,21 @@ import { isQuotaError } from '../lib/save';
 export async function exportCampaign(campaignId: Id): Promise<CampaignExport> {
   const campaign = await db.campaigns.get(campaignId);
   if (!campaign) throw new Error('Campanha não encontrada.');
-  const [entities, images, relationships, sessions] = await Promise.all([
+  const [entities, images, relationships, sessions, maps, mapImages] = await Promise.all([
     db.entities.where('campaignId').equals(campaignId).toArray(),
     db.images.where('campaignId').equals(campaignId).toArray(),
     db.relationships.where('campaignId').equals(campaignId).toArray(),
     db.sessions.where('campaignId').equals(campaignId).toArray(),
+    db.maps.where('campaignId').equals(campaignId).toArray(),
+    db.mapImages.where('campaignId').equals(campaignId).toArray(),
   ]);
+  const mimg = new Map(mapImages.map((i) => [i.id, i.data]));
   // o arquivo continua com a imagem dentro de cada elemento (formato inalterado)
   const img = new Map(images.map((i) => [i.id, i.data]));
   return {
     format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: Date.now(), campaign,
     entities: entities.map((e) => ({ ...e, image: img.get(e.id) ?? '' })), relationships, sessions,
+    maps: maps.map((m) => ({ ...m, image: mimg.get(m.id) ?? '' })),
   };
 }
 
@@ -79,6 +83,31 @@ function sanitizeSession(s: Record<string, any>, i: number, now: number): Sessio
   };
 }
 
+const HEX = /^#[0-9a-f]{6}$/i;
+const unit = (v: unknown) => Math.min(1, Math.max(0, num(v, 0)));
+
+function sanitizeMap(m: Record<string, any>, now: number): CampaignMap {
+  const sc = m.scale;
+  const scale = isObj(sc) && typeof sc.units === 'number' && Number.isFinite(sc.units) && sc.units > 0
+    && typeof sc.px === 'number' && Number.isFinite(sc.px) && sc.px > 0
+    ? { units: sc.units, label: str(sc.label), px: sc.px } : null;
+  const links = (Array.isArray(m.links) ? m.links : []).filter(isObj).flatMap((l) => {
+    const url = typeof l.url === 'string' ? safeUrl(l.url) : null;
+    return url ? [{ id: str(l.id) || uid(), label: str(l.label), url }] : [];
+  });
+  const pins = (Array.isArray(m.pins) ? m.pins : []).filter(isObj).map((p) => ({
+    id: str(p.id) || uid(), x: unit(p.x), y: unit(p.y), label: str(p.label), note: str(p.note),
+    entityId: typeof p.entityId === 'string' ? p.entityId : null, mapId: typeof p.mapId === 'string' ? p.mapId : null,
+    color: typeof p.color === 'string' && HEX.test(p.color) ? p.color : '#d9a648',
+  }));
+  return {
+    id: str(m.id) || uid(), campaignId: str(m.campaignId), name: str(m.name, 'Mapa'), description: str(m.description),
+    locationId: typeof m.locationId === 'string' ? m.locationId : null, image: safeImage(m.image),
+    imageW: Math.max(0, num(m.imageW, 0)), imageH: Math.max(0, num(m.imageH, 0)), scale, links, pins,
+    createdAt: num(m.createdAt, now), updatedAt: num(m.updatedAt, now),
+  };
+}
+
 /** Valida a estrutura e devolve uma cópia normalizada; lança erro legível se algo estiver errado. */
 export function validateExport(input: unknown): CampaignExport {
   if (!isObj(input) || input.format !== EXPORT_FORMAT) throw new Error('Arquivo não é uma campanha exportada pelo Grimório.');
@@ -111,6 +140,13 @@ export function validateExport(input: unknown): CampaignExport {
     sids.add(x.id);
     return x;
   });
+  const mids = new Set<string>();
+  const maps = (Array.isArray(v.maps) ? v.maps : []).filter(isObj).map((m: Record<string, any>) => {
+    const x = sanitizeMap(m, now);
+    if (mids.has(x.id)) x.id = uid();
+    mids.add(x.id);
+    return x;
+  });
   const c = v.campaign;
   const campaign: Campaign = {
     id: str(c.id), name: c.name, description: str(c.description), system: str(c.system),
@@ -119,7 +155,7 @@ export function validateExport(input: unknown): CampaignExport {
       .map((t: Record<string, any>) => ({ id: t.id, label: str(t.label, 'relacionado a'), color: color(t.color) })),
     createdAt: num(c.createdAt, now), updatedAt: num(c.updatedAt, now),
   };
-  return { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: num(v.exportedAt, now), campaign, entities, relationships, sessions };
+  return { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: num(v.exportedAt, now), campaign, entities, relationships, sessions, maps };
 }
 
 /**
@@ -133,6 +169,7 @@ async function importCampaignRaw(raw: unknown, nameSuffix: string): Promise<Id> 
   const m = (id: Id | null | undefined) => (id ? map.get(id) ?? null : null);
   const campaignId = uid();
   data.entities.forEach((e) => map.set(e.id, uid()));
+  const entIds = new Map(map); // só ids de elementos (mapas apontam para eles)
   const relTypes = data.campaign.relationTypes.map((t) => {
     const nid = uid(); map.set(t.id, nid); return { ...t, id: nid };
   });
@@ -150,6 +187,19 @@ async function importCampaignRaw(raw: unknown, nameSuffix: string): Promise<Id> 
     }));
     return { ...e, id, campaignId, fields, secrets, parentId: m(e.parentId), image: '' };
   });
+  const mapIds = new Map<Id, Id>((data.maps ?? []).map((x) => [x.id, uid()]));
+  const mapImages: MapImage[] = [];
+  const maps: CampaignMap[] = (data.maps ?? []).map((x) => {
+    const id = mapIds.get(x.id)!;
+    if (x.image) mapImages.push({ id, campaignId, data: x.image, updatedAt: x.updatedAt });
+    return {
+      ...x, id, campaignId, image: '', locationId: x.locationId ? entIds.get(x.locationId) ?? null : null,
+      pins: x.pins.map((p) => ({
+        ...p, id: uid(), entityId: p.entityId ? entIds.get(p.entityId) ?? null : null,
+        mapId: p.mapId ? mapIds.get(p.mapId) ?? null : null,
+      })),
+    };
+  });
   const relationships = data.relationships
     .filter((r) => map.has(r.sourceId) && map.has(r.targetId))
     .map((r) => ({ ...r, id: uid(), campaignId, sourceId: map.get(r.sourceId)!, targetId: map.get(r.targetId)!, typeId: m(r.typeId) }));
@@ -158,7 +208,7 @@ async function importCampaignRaw(raw: unknown, nameSuffix: string): Promise<Id> 
     linkedIds: s.linkedIds.map((x) => map.get(x)).filter(Boolean) as Id[],
   }));
 
-  await db.transaction('rw', [db.campaigns, db.entities, db.images, db.relationships, db.sessions], async () => {
+  await db.transaction('rw', [db.campaigns, db.entities, db.images, db.relationships, db.sessions, db.maps, db.mapImages], async () => {
     await db.campaigns.add({
       ...data.campaign, id: campaignId, relationTypes: relTypes,
       name: data.campaign.name + nameSuffix, updatedAt: Date.now(),
@@ -167,6 +217,8 @@ async function importCampaignRaw(raw: unknown, nameSuffix: string): Promise<Id> 
     await db.images.bulkAdd(images);
     await db.relationships.bulkAdd(relationships);
     await db.sessions.bulkAdd(sessions);
+    await db.maps.bulkAdd(maps);
+    await db.mapImages.bulkAdd(mapImages);
   });
   return campaignId;
 }
@@ -193,16 +245,18 @@ export const MAX_BACKUP_CHARS = 40 * 1024 * 1024;
 
 /** Assinatura barata: muda quando qualquer registro da campanha muda. */
 async function signature(campaignId: Id) {
-  const [c, ents, imgs, rels, sess] = await Promise.all([
+  const [c, ents, imgs, rels, sess, maps, mimgs] = await Promise.all([
     db.campaigns.get(campaignId),
     db.entities.where('campaignId').equals(campaignId).toArray(),
     db.images.where('campaignId').equals(campaignId).toArray(),
     db.relationships.where('campaignId').equals(campaignId).toArray(),
     db.sessions.where('campaignId').equals(campaignId).toArray(),
+    db.maps.where('campaignId').equals(campaignId).toArray(),
+    db.mapImages.where('campaignId').equals(campaignId).toArray(),
   ]);
   const max = (xs: { updatedAt: number }[]) => xs.reduce((m, x) => Math.max(m, x.updatedAt || 0), 0);
   const pos = ents.reduce((s, e) => s + (e.pos ? e.pos.x * 3 + e.pos.y : 0), 0);
-  return [c?.updatedAt, ents.length, max(ents), imgs.length, max(imgs), rels.length, max(rels), sess.length, max(sess), Math.round(pos)].join('|');
+  return [c?.updatedAt, ents.length, max(ents), imgs.length, max(imgs), rels.length, max(rels), sess.length, max(sess), maps.length, max(maps), mimgs.length, max(mimgs), Math.round(pos)].join('|');
 }
 
 export async function createBackup(campaignId: Id, label = 'Automático') {

@@ -1,7 +1,7 @@
 import { withoutHistory } from '../lib/history';
 import { db } from './db';
 import type {
-  Campaign, Entity, EntityKind, Id, Relationship, Session,
+  Campaign, CampaignMap, Entity, EntityKind, Id, Relationship, Session,
 } from './types';
 import { DEFAULT_RELATION_TYPES, KINDS } from '../lib/kinds';
 import { renameInText, secretsOf } from '../lib/links';
@@ -29,7 +29,9 @@ export const updateCampaign = (id: Id, patch: Partial<Campaign>) =>
 
 export const deleteCampaign = (id: Id) => withoutHistory(() => deleteCampaignRaw(id));
 async function deleteCampaignRaw(id: Id) {
-  await db.transaction('rw', [db.campaigns, db.entities, db.images, db.relationships, db.sessions, db.backups], async () => {
+  await db.transaction('rw', [db.campaigns, db.entities, db.images, db.relationships, db.sessions, db.backups, db.maps, db.mapImages], async () => {
+    await db.maps.where('campaignId').equals(id).delete();
+    await db.mapImages.where('campaignId').equals(id).delete();
     await db.entities.where('campaignId').equals(id).delete();
     await db.images.where('campaignId').equals(id).delete();
     await db.relationships.where('campaignId').equals(id).delete();
@@ -133,8 +135,15 @@ async function isDescendant(candidate: Id, ancestor: Id): Promise<boolean> {
 export async function deleteEntity(id: Id) {
   const e = await db.entities.get(id);
   if (!e) return;
-  await db.transaction('rw', [db.entities, db.images, db.relationships, db.sessions, db.campaigns], async () => {
+  await db.transaction('rw', [db.entities, db.images, db.relationships, db.sessions, db.campaigns, db.maps], async () => {
     await db.images.delete(id);
+    // marcadores e local de mapas que apontavam para o elemento
+    for (const m of await db.maps.where('campaignId').equals(e.campaignId).toArray()) {
+      const patch: Partial<CampaignMap> = {};
+      if (m.locationId === id) patch.locationId = null;
+      if (m.pins.some((p) => p.entityId === id)) patch.pins = m.pins.map((p) => (p.entityId === id ? { ...p, entityId: null } : p));
+      if (Object.keys(patch).length) await db.maps.update(m.id, patch);
+    }
     await db.relationships.where('sourceId').equals(id).delete();
     await db.relationships.where('targetId').equals(id).delete();
     const all = await db.entities.where('campaignId').equals(e.campaignId).toArray();
@@ -209,4 +218,60 @@ export async function deleteSession(id: Id) {
     }
     await db.sessions.delete(id);
   });
+}
+
+// ---------- Mapas ----------
+export function blankMap(campaignId: Id, patch: Partial<CampaignMap> = {}): CampaignMap {
+  return {
+    id: uid(), campaignId, name: 'Novo mapa', description: '', locationId: null, image: '', imageW: 0, imageH: 0,
+    scale: null, links: [], pins: [], createdAt: now(), updatedAt: now(), ...patch,
+  };
+}
+
+export async function createMap(campaignId: Id, patch: Partial<CampaignMap> = {}) {
+  const m = blankMap(campaignId, patch);
+  await db.transaction('rw', [db.maps, db.mapImages, db.campaigns], async () => {
+    await db.maps.add({ ...m, image: '' });
+    if (m.image) await db.mapImages.put({ id: m.id, campaignId, data: m.image, updatedAt: now() });
+    await touchCampaign(campaignId);
+  });
+  return m;
+}
+
+export async function updateMap(id: Id, patch: Partial<CampaignMap>) {
+  const m = await db.maps.get(id);
+  if (!m) return;
+  const { image, ...rest } = patch;
+  await db.transaction('rw', [db.maps, db.mapImages, db.campaigns], async () => {
+    if (image !== undefined) {
+      if (image) await db.mapImages.put({ id, campaignId: m.campaignId, data: image, updatedAt: now() });
+      else await db.mapImages.delete(id);
+    }
+    await db.maps.update(id, { ...rest, updatedAt: now() });
+    await touchCampaign(m.campaignId);
+  });
+}
+
+/** Exclui o mapa; marcadores de outros mapas que levavam a ele deixam de levar. */
+export async function deleteMap(id: Id) {
+  const m = await db.maps.get(id);
+  if (!m) return;
+  await db.transaction('rw', [db.maps, db.mapImages, db.campaigns], async () => {
+    for (const o of await db.maps.where('campaignId').equals(m.campaignId).toArray()) {
+      if (o.pins.some((p) => p.mapId === id)) await db.maps.update(o.id, { pins: o.pins.map((p) => (p.mapId === id ? { ...p, mapId: null } : p)) });
+    }
+    await db.mapImages.delete(id);
+    await db.maps.delete(id);
+    await touchCampaign(m.campaignId);
+  });
+}
+
+/** Aceita só http(s): javascript:, data: e afins nunca viram link clicável. */
+export function safeUrl(raw: string): string | null {
+  const t = raw.trim();
+  if (!t) return null;
+  try {
+    const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(t) ? t : `https://${t}`);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null;
+  } catch { return null; }
 }

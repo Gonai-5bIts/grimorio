@@ -122,6 +122,49 @@ export interface EntityImage {
   updatedAt: number;
 }
 
+/** Link externo de um mapa (site onde o mapa vive, referência, imagem hospedada fora...). */
+export interface MapLink {
+  id: Id;
+  label: string;
+  url: string; // só http(s)
+}
+
+/** Marcador num mapa de imagem. x/y vão de 0 a 1 (fração da largura/altura da imagem),
+ *  assim continuam no lugar com qualquer zoom ou tamanho de tela. */
+export interface MapPin {
+  id: Id;
+  x: number;
+  y: number;
+  label: string; // texto livre (aparece quando não há elemento ou para sobrepor o nome)
+  entityId: Id | null; // abre a ficha do elemento
+  mapId: Id | null; // ou leva para outro mapa (ex.: reino › cidade)
+  color: string; // #rrggbb
+  note: string;
+}
+
+export interface CampaignMap {
+  id: Id;
+  campaignId: Id;
+  name: string;
+  description: string;
+  locationId: Id | null; // local que o mapa representa (opcional)
+  image: string; // data URL. No banco fica vazio: mora na tabela mapImages (como as imagens dos elementos)
+  imageW: number; // tamanho original, para manter a proporção
+  imageH: number;
+  scale: { units: number; label: string; px: number } | null; // régua: px da imagem = units label (ex.: 100 px = 5 km)
+  links: MapLink[];
+  pins: MapPin[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface MapImage {
+  id: Id; // = id do mapa
+  campaignId: Id;
+  data: string;
+  updatedAt: number;
+}
+
 export interface CampaignExport {
   format: typeof EXPORT_FORMAT;
   version: number;
@@ -130,4 +173,5 @@ export interface CampaignExport {
   entities: Entity[];
   relationships: Relationship[];
   sessions: Session[];
+  maps?: CampaignMap[]; // ausente em arquivos antigos
 }

@@ -29,6 +29,7 @@ npm test         # testes da camada de dados
 - **Lembrete de exportação** quando a campanha mudou e a última cópia tem mais de 7 dias.
 - **Links `[[Nome]]`** em qualquer texto (digite `[[` para escolher o elemento). Cada ficha mostra onde ela é **citada**, e renomear um elemento atualiza os links.
 - **Segredos a descobrir**: cada segredo liga a pistas (regra das 3 pistas: aviso quando tem menos de 3) e é marcado como revelado na sessão em que saiu. A sessão e o modo mesa mostram os segredos do que está em cena, com botão Revelar; a visão geral mostra quantos já foram revelados.
+- **Mapas**: guarde links de onde o mapa mora (Inkarnate, Drive, wiki…) e/ou envie a imagem (arrastar, colar ou escolher; até 4096 px). Na imagem: zoom, arrastar, tela cheia, marcadores que abrem fichas ou levam a outro mapa (reino › cidade › taverna), lista de marcadores com busca, régua com escala própria. Links só `http(s)`; prévias de imagem externa só carregam ao clicar.
 - **Busca global** (Ctrl+K) por nome, texto, campos e `#tag`, com filtros por tipo e favoritos.
 - **Dados**: IndexedDB com salvamento automático, backups internos (a cada 10 min, ao sair da campanha e antes de exclusões; últimos 10, até 40 MB por campanha), exportação/importação JSON de uma ou todas as campanhas. Importar sempre cria uma cópia nova com IDs novos e confere cada campo do arquivo.
 - **Instalável e offline**: o site publicado vira app (menu do navegador › Instalar) e abre sem internet. Falta de espaço no navegador gera aviso claro em vez de falhar calado.
@@ -40,7 +41,7 @@ npm test         # testes da camada de dados
 | `src/db` | Tipos, Dexie (IndexedDB), repositório com regras (exclusão em cascata, ciclos), importação/exportação/backup, exemplo |
 | `src/lib` | Configuração dos tipos, roteador por hash, estado de interface (zustand), autosave, contexto da campanha, busca, markdown |
 | `src/components` | Shell, ficha (gaveta com pilha de navegação), seletores, diálogos, componentes base |
-| `src/pages` | Campanhas, Visão geral, Biblioteca, Mapa mental, Sessões, Busca, Configurações |
+| `src/pages` | Campanhas, Visão geral, Biblioteca, Mapa mental, Mapas, Sessões, Busca, Configurações |
 
 As telas leem o banco com consultas reativas (`useLiveQuery`): editar algo em um lugar atualiza todos os outros.
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   LayoutDashboard, Network, CalendarDays, Settings, Search, BookOpen, Menu, Check, Loader2, AlertTriangle, ChevronsUpDown,
-  Undo2, Redo2, GanttChart, Swords, Download, X,
+  Undo2, Redo2, GanttChart, Swords, Download, X, Map as MapIcon,
 } from 'lucide-react';
 import { redo, undo, useHistory } from '../lib/history';
 import { downloadCampaign, lastExported, slug } from '../db/io';
@@ -39,6 +39,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <nav className="nav" aria-label="Seções">
           {item('visao', <LayoutDashboard size={17} />, 'Visão geral')}
           {item('mapa', <Network size={17} />, 'Mapa mental')}
+          {item('mapas', <MapIcon size={17} />, 'Mapas')}
           {item('linha-do-tempo', <GanttChart size={17} />, 'Linha do tempo')}
           <div className="nav-sep">Biblioteca</div>
           {KIND_ORDER.map((k) => {

@@ -19,6 +19,7 @@ import { TableModePage } from './pages/TableMode';
 
 // o mapa (React Flow) é a parte mais pesada: só baixa quando for aberto
 const MindMap = lazy(() => import('./pages/MindMap').then((m) => ({ default: m.MindMap })));
+const MapsPage = lazy(() => import('./pages/Maps').then((m) => ({ default: m.MapsPage })));
 
 export default function App() {
   const route = useRoute();
@@ -54,6 +55,7 @@ function Page() {
   if (kind) return <EntityLibrary kind={kind} key={kind} />;
   switch (section) {
     case 'mapa': return <Suspense fallback={<p className="muted map-loading">Abrindo o mapa…</p>}><MindMap /></Suspense>;
+    case 'mapas': return <Suspense fallback={<p className="muted map-loading">Abrindo os mapas…</p>}><MapsPage /></Suspense>;
     case 'sessoes': return <SessionsPage />;
     case 'linha-do-tempo': return <TimelinePage />;
     case 'mesa': return <TableModePage />;

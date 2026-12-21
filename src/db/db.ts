@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { Backup, Campaign, Entity, EntityImage, Relationship, Session } from './types';
+import type { Backup, Campaign, CampaignMap, Entity, EntityImage, MapImage, Relationship, Session } from './types';
 
 export class GrimorioDB extends Dexie {
   campaigns!: Table<Campaign, string>;
@@ -8,6 +8,8 @@ export class GrimorioDB extends Dexie {
   relationships!: Table<Relationship, string>;
   sessions!: Table<Session, string>;
   backups!: Table<Backup, string>;
+  maps!: Table<CampaignMap, string>;
+  mapImages!: Table<MapImage, string>;
 
   constructor(name = 'grimorio') {
     super(name);
@@ -29,6 +31,8 @@ export class GrimorioDB extends Dexie {
       );
       await ents.toCollection().modify((e) => { if (e.image) e.image = ''; });
     });
+    // v3: mapas (imagem + marcadores + links externos); a imagem fica à parte, como em v2
+    this.version(3).stores({ maps: 'id, campaignId', mapImages: 'id, campaignId' });
   }
 }
 
