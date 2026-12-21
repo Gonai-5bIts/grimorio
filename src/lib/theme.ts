@@ -1,6 +1,6 @@
 export type Theme = 'light' | 'dark';
 const KEY = 'grimorio:tema';
-const COLORS: Record<Theme, string> = { light: '#eef0e6', dark: '#14110e' };
+const COLORS: Record<Theme, string> = { light: '#eef0e6', dark: '#121826' };
 
 export function getTheme(): Theme {
   return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
