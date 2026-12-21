@@ -30,6 +30,14 @@ export function linksOf(entities: Entity[], relationships: Relationship[], typeL
   return out;
 }
 
+/** Ordem que não depende dos ids (são sorteados): a mesma campanha dá sempre o mesmo desenho. */
+function inOrder(entities: Entity[], relationships: Relationship[]): [Entity[], Relationship[]] {
+  const es = [...entities].sort((a, b) => a.createdAt - b.createdAt || a.name.localeCompare(b.name, 'pt-BR'));
+  const at = new Map(es.map((e, i) => [e.id, i]));
+  const rank = (id: Id) => at.get(id) ?? -1;
+  return [es, [...relationships].sort((a, b) => rank(a.sourceId) - rank(b.sourceId) || rank(a.targetId) - rank(b.targetId))];
+}
+
 interface Tree { roots: Id[]; kids: Map<Id, Id[]>; via: Map<Id, Link> }
 
 /** Árvore que alcança tudo a partir do elemento mais ligado: cada um pende de quem está mais perto do centro.
@@ -151,7 +159,8 @@ function radial(root: Id, kids: Map<Id, Id[]>, links: Link[]): Map<Id, Point> {
 const topLeft = (p: Point): Point => ({ x: Math.round(p.x - NODE_W / 2), y: Math.round(p.y - NODE_H / 2) });
 
 /** Posição de todos: o grupo principal no meio e os grupos sem ligação com ele logo abaixo. */
-export function layoutMindMap(entities: Entity[], relationships: Relationship[], fixed?: MindTree | null): Map<Id, Point> {
+export function layoutMindMap(all: Entity[], rels: Relationship[], fixed?: MindTree | null): Map<Id, Point> {
+  const [entities, relationships] = inOrder(all, rels);
   const out = new Map<Id, Point>();
   if (!entities.length) return out;
   const links = linksOf(entities, relationships);
@@ -238,7 +247,8 @@ export function isColumnTable(entities: Entity[]): boolean {
 }
 
 /** A árvore de uma campanha pronta, para o arquivo exportado: mostra o mapa mental como mapa mental. */
-export function describeMindMap(entities: Entity[], relationships: Relationship[], typeLabel: (id: Id | null) => string | undefined): MindTree {
+export function describeMindMap(all: Entity[], rels: Relationship[], typeLabel: (id: Id | null) => string | undefined): MindTree {
+  const [entities, relationships] = inOrder(all, rels);
   const byId = new Map(entities.map((e) => [e.id, e]));
   const { roots, kids, via } = buildTree(entities.map((e) => e.id), linksOf(entities, relationships, typeLabel).filter((l) => l.line));
   const node = (id: Id): MindTreeNode => {

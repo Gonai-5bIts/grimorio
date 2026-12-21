@@ -30,7 +30,9 @@ describe('desenho do mapa mental', () => {
     const avg = (xs: number[]) => xs.reduce((t, x) => t + x, 0) / xs.length;
     const linked = es.slice(0, 89);
     expect(avg(rs.map((r) => dist(r.sourceId, r.targetId)))).toBeLessThan(0.75 * avg(linked.flatMap((a) => linked.map((b) => dist(a.id, b.id)))));
-    expect(layoutMindMap(es, rs)).toEqual(pos); // sempre igual
+    // sempre igual, mesmo com outra ordem de leitura do banco
+    const again = layoutMindMap([...es].reverse(), [...rs].reverse());
+    expect(es.map((e) => again.get(e.id))).toEqual(es.map((e) => pos.get(e.id)));
   });
 
   it('elemento novo entra perto de quem está ligado a ele, sem mexer nos outros', () => {
