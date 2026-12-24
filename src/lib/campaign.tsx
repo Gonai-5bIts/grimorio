@@ -73,6 +73,23 @@ export function useLinkSuggest() {
   }, [entities]);
 }
 
+/** Acha o elemento citado por [[Nome]] (sem acento nem maiúsculas). */
+export function useResolve() {
+  const { entities } = useCampaign();
+  return useMemo(() => {
+    const m = new Map<string, Entity>();
+    for (const e of entities) { const n = normed(e).name.trim(); if (!m.has(n)) m.set(n, e); }
+    return (name: string) => m.get(norm(name.trim()));
+  }, [entities]);
+}
+
+/** Sessão do modo mesa: ?s=<id>, senão a próxima planejada, senão a última. */
+export function pickSession(sessions: Session[], wanted: string | null): Session | undefined {
+  const w = wanted && sessions.find((x) => x.id === wanted); if (w) return w;
+  const sorted = [...sessions].sort((a, b) => a.number - b.number);
+  return sorted.find((s) => s.status === 'planned') ?? sorted.at(-1);
+}
+
 export interface Connection {
   key: string;
   other: Entity;

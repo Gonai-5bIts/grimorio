@@ -10,7 +10,10 @@ import { secretsOf } from '../lib/links';
 import { isQuotaError } from '../lib/save';
 import { localDay } from '../lib/format';
 import { aiGuide } from '../lib/ai-guide';
-import { describeMindMap, isColumnTable, layoutMindMap, linksOf, placeMissing } from '../lib/mindmap';
+import { parseLoose } from '../lib/loose-json';
+import { norm } from '../lib/search';
+import { repairFile, type ImportNote } from './repair';
+import { describeMindMap, isColumnTable, layoutMindMap, pairKey, placeMissing } from '../lib/mindmap';
 
 export async function exportCampaign(campaignId: Id): Promise<CampaignExport> {
   const campaign = await db.campaigns.get(campaignId);
@@ -150,7 +153,7 @@ export function validateExport(input: unknown): CampaignExport {
   const ids = new Set<string>();
   const entities = v.entities.map((e: unknown) => {
     if (!isObj(e) || typeof e.id !== 'string' || !e.id || !KIND_ORDER.includes(e.kind)) throw new Error('Elemento inválido no arquivo.');
-    if (ids.has(e.id)) throw new Error('O arquivo tem dois elementos com o mesmo id: ele parece corrompido.');
+    if (ids.has(e.id)) throw new Error(`O arquivo tem dois elementos com o mesmo id ("${e.id}"): ele parece corrompido.`);
     ids.add(e.id);
     return sanitizeEntity(e, now);
   });
@@ -192,20 +195,36 @@ export function validateExport(input: unknown): CampaignExport {
  */
 export const importCampaign = (raw: unknown, nameSuffix = ''): Promise<Id> => withoutHistory(() => importCampaignRaw(validateExport(raw), nameSuffix));
 
+/** Jeitos de dizer, no mapa mental, o que um campo da ficha já diz. Nesses casos a linha do campo basta;
+ *  qualquer outro texto ("empunha", "protege") vira uma linha própria, para não se perder. */
+const SAME_AS_FIELD: Record<string, RegExp> = {
+  parentId: /^(fica|está|esta|localizad[oa]|situad[oa]) (em|dentro de)|^(contém|contem|abriga|dentro de|parte de|pertence a|subordinad[oa] a|tem)/,
+  locationId: /^(mora|vive|está|esta|fica|acontece|aconteceu|acontecerá|ocorre|localizad[oa]|localização|onde|abriga)/,
+  headquartersId: /^(sede|sediad[oa]|base|tem sede|fica|abriga)/,
+  ownerId: /^(portador|possui|pertence|carrega|porta|dono|dona|tem|está com|guardad[oa] por|em posse)/,
+  giverId: /^(oferece|ofereceu|oferecid[oa]|dá|deu|dad[oa]|contrata|quem ofereceu|pede|pedid[oa])/,
+};
+function saidByField(a: Entity, b: Entity, label: string): boolean {
+  if (norm(label) === 'relacionado a') return true;
+  const one = (x: Entity, y: Entity) => (x.parentId === y.id && SAME_AS_FIELD.parentId.test(label))
+    || KINDS[x.kind].fields.some((f) => f.ref && x.fields[f.key] === y.id && (norm(f.label) === norm(label) || SAME_AS_FIELD[f.key]?.test(label)));
+  return one(a, b) || one(b, a);
+}
+
 /** Prepara o mapa mental de um arquivo de fora: cria as linhas que só existem na árvore e, quando não há
  *  desenho de verdade (sem posições, em colunas ou a pedido do arquivo), monta um a partir dela. */
 function prepareMindMap(data: CampaignExport): { data: CampaignExport; redrawn: boolean } {
   const tree = data.mapaMental;
   const now = Date.now();
-  const pair = (a: Id, b: Id) => (a < b ? `${a}|${b}` : `${b}|${a}`);
-  const ids = new Set(data.entities.map((e) => e.id));
-  const linked = new Set(linksOf(data.entities, data.relationships).filter((l) => l.line).map((l) => pair(l.a, l.b)));
+  const byId = new Map(data.entities.map((e) => [e.id, e]));
+  const linked = new Set(data.relationships.map((r) => pairKey(r.sourceId, r.targetId)));
   const extra: Relationship[] = [];
   const walk = (list: MindTreeNode[], parent: Id | null) => list.forEach((n) => {
-    if (parent && n.ligacao.trim() && n.id !== parent && ids.has(n.id) && ids.has(parent) && !linked.has(pair(n.id, parent))) {
-      linked.add(pair(n.id, parent));
+    const label = n.ligacao.replace(/^[\s→←]+/, '').trim();
+    const me = byId.get(n.id); const top = parent ? byId.get(parent) : undefined;
+    if (parent && label && n.id !== parent && me && top && !linked.has(pairKey(n.id, parent)) && !saidByField(me, top, label.toLowerCase())) {
+      linked.add(pairKey(n.id, parent));
       const up = n.ligacao.trim().startsWith('←');
-      const label = n.ligacao.replace(/^[\s→←]+/, '').trim();
       const type = data.campaign.relationTypes.find((t) => t.label.toLowerCase() === label.toLowerCase());
       extra.push({
         id: uid(), campaignId: '', sourceId: up ? n.id : parent, targetId: up ? parent : n.id,
@@ -283,18 +302,31 @@ async function importCampaignRaw(data: CampaignExport, nameSuffix: string): Prom
 
 const MAX_IMPORT_BYTES = 150 * 1024 * 1024;
 
-/** Aceita um arquivo de campanha ou um backup completo (lista). Retorna ids criados
- *  e em quantas campanhas o mapa mental foi montado na hora. */
-export async function importFile(text: string): Promise<{ ids: Id[]; redrawn: number }> {
+/** O que entrou, o que foi ajustado e o que ficou de fora. */
+export interface ImportReport { campaigns: number; entities: number; relationships: number; sessions: number; redrawn: number; notes: ImportNote[] }
+
+/** Aceita um arquivo de campanha ou um backup completo (lista). Retorna os ids criados, em quantas
+ *  campanhas o mapa mental foi montado na hora e o relatório do que foi ajustado ou ficou de fora. */
+export async function importFile(text: string): Promise<{ ids: Id[]; redrawn: number; report: ImportReport }> {
   if (text.length > MAX_IMPORT_BYTES) throw new Error('Arquivo grande demais (limite de 150 MB).');
   let parsed: unknown;
-  try { parsed = JSON.parse(text); } catch { throw new Error('O arquivo não é um JSON válido.'); }
+  try { parsed = JSON.parse(text); } catch { parsed = parseLoose(text); }
   const list = Array.isArray(parsed) ? parsed : [parsed];
   if (!list.length) throw new Error('O arquivo está vazio.');
-  const ready = list.map((x) => prepareMindMap(validateExport(x))); // confere tudo antes de gravar qualquer coisa
+  const notes: ImportNote[] = [];
+  const ready = list.map((x) => { // confere tudo antes de gravar qualquer coisa
+    const fixed = repairFile(x);
+    for (const n of fixed.notes) {
+      const same = notes.find((y) => y.tone === n.tone && y.text === n.text);
+      if (same) { same.count += n.count; same.samples.push(...n.samples); } else notes.push(n);
+    }
+    return prepareMindMap(validateExport(fixed.data));
+  });
   const ids: Id[] = [];
   for (const r of ready) ids.push(await withoutHistory(() => importCampaignRaw(r.data, '')));
-  return { ids, redrawn: ready.filter((r) => r.redrawn).length };
+  const sum = (f: (d: CampaignExport) => number) => ready.reduce((s, r) => s + f(r.data), 0);
+  const redrawn = ready.filter((r) => r.redrawn).length;
+  return { ids, redrawn, report: { campaigns: ids.length, entities: sum((d) => d.entities.length), relationships: sum((d) => d.relationships.length), sessions: sum((d) => d.sessions.length), redrawn, notes } };
 }
 
 // ---------- Backups automáticos (dentro do IndexedDB) ----------

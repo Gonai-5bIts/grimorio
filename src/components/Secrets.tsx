@@ -1,6 +1,8 @@
-import { Eye, KeyRound, Undo2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Eye, EyeOff, KeyRound, Undo2 } from 'lucide-react';
 import type { Entity, Id, SecretItem, Session } from '../db/types';
-import { useCampaign } from '../lib/campaign';
+import { useCampaign, useResolve } from '../lib/campaign';
+import { Markdown } from '../lib/markdown';
 import { secretsOf } from '../lib/links';
 import { useUI } from '../lib/store';
 import { save } from '../lib/save';
@@ -9,27 +11,54 @@ import { Btn } from './ui';
 
 export const CLUES_GOAL = 3;
 
+/** Segredo coberto: a tela pode estar à vista dos jogadores. Um toque descobre; o texto nem fica na página antes disso. */
+export function Veil({ text, label, openAll = false }: { text: string; label: string; openAll?: boolean }) {
+  const [open, setOpen] = useState(openAll);
+  const resolve = useResolve();
+  const openEntity = useUI((s) => s.openEntity);
+  useEffect(() => { setOpen(openAll); }, [openAll]);
+  if (!open) {
+    return (
+      <button type="button" className="veil" aria-expanded={false} onClick={() => setOpen(true)}>
+        <EyeOff size={14} aria-hidden /><span className="grow">{label}</span><span className="veil-tip">ler</span>
+      </button>
+    );
+  }
+  return (
+    <div className="veil-open">
+      <div className="grow"><Markdown text={text} resolve={resolve} open={(e) => openEntity(e.id)} /></div>
+      <button type="button" className="veil-close" aria-expanded aria-label={`Cobrir: ${label}`} title="Cobrir" onClick={() => setOpen(false)}><EyeOff size={14} /></button>
+    </div>
+  );
+}
+
 interface Row { owner: Entity; x: SecretItem }
 
-const setSecret = (owner: Entity, id: Id, patch: Partial<SecretItem>) =>
+export const setSecret = (owner: Entity, id: Id, patch: Partial<SecretItem>) =>
   save(() => updateEntity(owner.id, (c) => ({ secrets: secretsOf(c).map((x) => (x.id === id ? { ...x, ...patch } : x)) })));
 
 export function allSecrets(entities: Entity[]): Row[] {
   return entities.flatMap((owner) => secretsOf(owner).filter((x) => x.text.trim()).map((x) => ({ owner, x })));
 }
 
+/** Os segredos do que está em cena: `here` ainda ocultos, `revealed` já revelados nesta sessão. */
+export function sessionSecrets(entities: Entity[], s: Session) {
+  const inScene = new Set(s.linkedIds);
+  const rows = allSecrets(entities);
+  return {
+    here: rows.filter(({ owner, x }) => !x.revealed && (inScene.has(owner.id) || x.clueIds.some((c) => inScene.has(c)))),
+    revealed: rows.filter(({ x }) => x.revealed && x.revealedIn === s.id),
+  };
+}
+
 /** Segredos à mão durante a sessão: os dos elementos em cena (donos ou pistas) e os já revelados nela. */
-export function SessionSecrets({ s, compact }: { s: Session; compact?: boolean }) {
+export function SessionSecrets({ s, veiled, openAll }: { s: Session; veiled?: boolean; openAll?: boolean }) {
   const d = useCampaign();
   const { openEntity, toast } = useUI();
-  const inScene = new Set(s.linkedIds);
-  const rows = allSecrets(d.entities);
-  const here = rows.filter(({ owner, x }) => !x.revealed && (inScene.has(owner.id) || x.clueIds.some((c) => inScene.has(c))));
-  const revealed = rows.filter(({ x }) => x.revealed && x.revealedIn === s.id);
-  if (!here.length && !revealed.length && compact) return null;
+  const { here, revealed } = sessionSecrets(d.entities, s);
   const reveal = async (r: Row) => {
     await setSecret(r.owner, r.x.id, { revealed: true, revealedIn: s.id });
-    toast('Segredo revelado nesta sessão.', 'ok');
+    toast('Segredo revelado nesta sessão.', 'ok', { label: 'Desfazer', run: () => void setSecret(r.owner, r.x.id, { revealed: false, revealedIn: null }) });
   };
   return (
     <section className="block session-secrets">
@@ -37,9 +66,10 @@ export function SessionSecrets({ s, compact }: { s: Session; compact?: boolean }
       {!here.length && !revealed.length && <p className="muted small">Nenhum segredo ligado ao que está em cena. Segredos ficam na ficha de cada elemento.</p>}
       {here.length > 0 && (
         <ul className="secret-rows">
-          {here.map((r) => (
+          {here.map((r, i) => (
             <li key={r.x.id}>
-              <span className="grow">{r.x.text} <button type="button" className="link-inline muted small" onClick={() => openEntity(r.owner.id)}>· {r.owner.name}</button></span>
+              {veiled ? <div className="grow"><Veil text={r.x.text} label={here.filter((o) => o.owner.id === r.owner.id).length > 1 ? `${r.owner.name}, segredo ${here.slice(0, i + 1).filter((o) => o.owner.id === r.owner.id).length}` : r.owner.name} openAll={openAll} /></div>
+                : <span className="grow">{r.x.text} <button type="button" className="link-inline muted small" onClick={() => openEntity(r.owner.id)}>· {r.owner.name}</button></span>}
               <Btn size="sm" icon={<Eye size={14} />} onClick={() => reveal(r)}>Revelar</Btn>
             </li>
           ))}

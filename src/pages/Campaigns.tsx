@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BookOpen, Plus, Upload, Download, Trash2, Sparkles } from 'lucide-react';
+import { BookOpen, Plus, Download, Trash2, Sparkles } from 'lucide-react';
 import { db } from '../db/db';
 import { createCampaign, deleteCampaign } from '../db/repo';
-import { downloadCampaign, importFile, slug } from '../db/io';
+import { downloadCampaign, slug } from '../db/io';
+import { ImportBtn } from '../components/ImportReport';
 import { AiGuideBtn, HoldBtn, ProgressBtn } from '../components/motion';
 import { createSample } from '../db/sample';
 import { go } from '../lib/router';
@@ -24,21 +25,10 @@ export function CampaignsPage() {
   const [name, setName] = useState('');
   const [system, setSystem] = useState('');
   const [desc, setDesc] = useState('');
-  const file = useRef<HTMLInputElement>(null);
 
   const create = async () => {
     const c = await save(() => createCampaign(name, desc, system));
     if (c) go(c.id, 'visao');
-  };
-
-  const onImport = async (f: File) => {
-    try {
-      const { ids, redrawn } = await importFile(await f.text());
-      toast(`${ids.length > 1 ? `${ids.length} campanhas importadas.` : 'Campanha importada.'}${redrawn ? ' O mapa mental foi montado a partir das ligações.' : ''}`);
-      if (ids.length === 1) go(ids[0], 'visao');
-    } catch (err) {
-      toast(err instanceof Error ? err.message : 'Falha ao importar.', 'error');
-    }
   };
 
   return (
@@ -52,9 +42,8 @@ export function CampaignsPage() {
         <h1>Campanhas</h1>
         <span className="grow" />
         <AiGuideBtn />
-        <Btn icon={<Upload size={16} />} onClick={() => file.current?.click()}>Importar</Btn>
+        <ImportBtn>Importar</ImportBtn>
         <Btn variant="primary" icon={<Plus size={16} />} onClick={() => setCreating(true)}>Nova campanha</Btn>
-        <input ref={file} type="file" accept=".json,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onImport(f); }} />
       </section>
 
       {creating && (

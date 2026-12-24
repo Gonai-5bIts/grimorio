@@ -1,26 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, X, Trash2, Lock, Printer, Plus, Link2, Network, Eye, Pencil, ChevronRight, CalendarDays, EyeOff, Quote, KeyRound, Search as SearchIcon,
+  ArrowLeft, X, Trash2, Lock, Printer, Plus, Link2, Network, Eye, Pencil, ChevronRight, CalendarDays, EyeOff, Quote, KeyRound, Search as SearchIcon, BookOpen, ArrowLeftRight,
 } from 'lucide-react';
-import type { Entity, Id, SecretItem } from '../db/types';
-import { useCampaign, connectionsOf, ancestry, useLinkSuggest, type Connection } from '../lib/campaign';
+import type { Entity, EntityKind, Id, SecretItem } from '../db/types';
+import { useCampaign, connectionsOf, ancestry, useLinkSuggest, useResolve, type Connection } from '../lib/campaign';
 import { secretsOf } from '../lib/links';
-import { KINDS } from '../lib/kinds';
+import { KINDS, likelyRelation } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { flushPending, save } from '../lib/save';
 import {
   createEntity, createRelationship, deleteEntity, deleteRelationship, renameLinks, updateEntity, uid, type Patch,
 } from '../db/repo';
-import { go } from '../lib/router';
+import { go, useRoute } from '../lib/router';
 import { createBackup } from '../db/io';
 import { Markdown } from '../lib/markdown';
-import { norm } from '../lib/search';
 import {
   AutoText, Avatar, Btn, ImagePicker, KindChip, SelectField, TagInput, fmtDate, relTime,
 } from './ui';
 import { EntityPicker } from './EntityPicker';
 import { FavStar, HoldBtn } from './motion';
 import { CLUES_GOAL } from './Secrets';
+import { SheetReader } from './SheetReader';
 
 export function Drawer() {
   const { drawer, drawerBack, closeDrawer } = useUI();
@@ -59,12 +59,14 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
   const up = (patch: Patch<Entity>) => save(() => updateEntity(e.id, patch));
   const [preview, setPreview] = useState(e.kind === 'note' && !!e.content);
   const [showSecret, setShowSecret] = useState(true);
+  // no modo mesa a ficha abre para ler; nos outros lugares, para editar
+  const [reading, setReading] = useState(useRoute().section === 'mesa' && !e.name.endsWith('sem nome'));
 
   const conns = useMemo(() => connectionsOf(e.id, d), [e.id, d]);
   const sessions = d.sessions.filter((s) => s.linkedIds.includes(e.id));
   const chain = ancestry(e, d);
   const allTags = useMemo(() => [...new Set(d.entities.flatMap((x) => x.tags))].sort(), [d.entities]);
-  const resolve = (name: string) => d.entities.find((x) => norm(x.name) === norm(name));
+  const resolve = useResolve();
   const suggest = useLinkSuggest();
   // Renomeou? Os [[links]] para o nome antigo passam a usar o novo. Espera o nome
   // parar de mudar (ou a ficha fechar) para não seguir cada letra digitada.
@@ -106,21 +108,21 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
     toast(`"${e.name}" excluído. Recuperável em Configurações › Backups.`, 'info');
   };
 
-  const sameKind = d.entities.filter((x) => x.kind === e.kind && x.id !== e.id);
-
   return (
     <div className="sheet" style={{ '--k': def.color } as React.CSSProperties}>
       <header className="sheet-top">
         {canBack && <Btn variant="ghost" icon={<ArrowLeft size={16} />} onClick={onBack} aria-label="Voltar ao elemento anterior" title="Voltar" />}
         <KindChip kind={e.kind} />
         <span className="grow" />
-        <Btn variant="ghost" className={e.favorite ? 'fav-on' : ''} icon={<FavStar on={e.favorite} />}
-          onClick={() => up({ favorite: !e.favorite })} aria-pressed={e.favorite} aria-label="Favorito" title={e.favorite ? 'Remover dos favoritos' : 'Favoritar'} />
+        <Btn variant={reading ? 'subtle' : 'ghost'} icon={reading ? <Pencil size={15} /> : <BookOpen size={16} />} title={reading ? 'Editar a ficha' : 'Ver só o que está preenchido'}
+          aria-label={reading ? undefined : 'Ler'} onClick={() => { flushPending(`${e.id}:`); setReading(!reading); }}>{reading ? 'Editar' : null}</Btn>
+        {!reading && <Btn variant="ghost" className={e.favorite ? 'fav-on' : ''} icon={<FavStar on={e.favorite} />}
+          onClick={() => up({ favorite: !e.favorite })} aria-pressed={e.favorite} aria-label="Favorito" title={e.favorite ? 'Remover dos favoritos' : 'Favoritar'} />}
         <Btn variant="ghost" icon={<Network size={16} />} title="Ver no mapa" aria-label="Ver no mapa"
           onClick={() => { go(e.campaignId, 'mapa', null, { foco: e.id }); }} />
-        <Btn variant="ghost" icon={<Printer size={16} />} onClick={() => window.print()} aria-label="Imprimir ou salvar em PDF" title="Imprimir / PDF (os segredos só saem se estiverem visíveis)" />
-        <HoldBtn variant="ghost" icon={<Trash2 size={16} />} onConfirm={remove} aria-label="Excluir (segure)" title="Excluir"
-          hint={`Segure para excluir "${e.name}". ${conns.some((c) => c.source === 'rel') ? 'As conexões e as referências' : 'As referências'} somem junto; um backup é feito antes.`} />
+        <Btn variant="ghost" className="hide-sm" icon={<Printer size={16} />} onClick={() => window.print()} aria-label="Imprimir ou salvar em PDF" title="Imprimir / PDF (os segredos só saem se estiverem visíveis)" />
+        {!reading && <HoldBtn variant="ghost" icon={<Trash2 size={16} />} onConfirm={remove} aria-label="Excluir (segure)" title="Excluir"
+          hint={`Segure para excluir "${e.name}". ${conns.some((c) => c.source === 'rel') ? 'As conexões e as referências' : 'As referências'} somem junto; um backup é feito antes.`} />}
         <Btn variant="ghost" icon={<X size={16} />} onClick={onClose} aria-label="Fechar" title="Fechar (Esc)" />
       </header>
 
@@ -134,6 +136,7 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
           </nav>
         )}
 
+        {reading ? <SheetReader e={e} conns={conns} /> : <>
         <div className="sheet-head">
           {e.kind !== 'note' && <ImagePicker e={e} onChange={(image) => up({ image })} onError={(m) => toast(m, 'error')} />}
           <div className="grow">
@@ -169,14 +172,12 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
         {(def.fields.length > 0 || def.hierarchical) && (
           <section className="block grid2">
             {def.hierarchical && (
-              <SelectField label={e.kind === 'location' ? 'Fica dentro de' : 'Subordinada a'} value={e.parentId ?? ''}
-                onChange={(v) => up({ parentId: v || null })}
-                options={[{ value: '', label: '— nenhum —' }, ...sameKind.map((x) => ({ value: x.id, label: x.name }))]} />
+              <RefField label={e.kind === 'location' ? 'Fica dentro de' : 'Subordinada a'} kind={e.kind} self={e.id} value={e.parentId ?? ''}
+                onChange={(v) => up({ parentId: v || null })} />
             )}
             {def.fields.map((f) => f.ref
-              ? <SelectField key={f.key} label={f.label} value={e.fields[f.key] ?? ''}
-                  onChange={(v) => up((c) => ({ fields: { ...c.fields, [f.key]: v } }))}
-                  options={[{ value: '', label: '— nenhum —' }, ...d.entities.filter((x) => x.kind === f.ref && x.id !== e.id).map((x) => ({ value: x.id, label: x.name }))]} />
+              ? <RefField key={f.key} label={f.label} kind={f.ref} self={e.id} value={e.fields[f.key] ?? ''}
+                  onChange={(v) => up((c) => ({ fields: { ...c.fields, [f.key]: v } }))} />
               : <AutoText key={f.key} label={f.label} multiline={f.multiline} rows={2} value={e.fields[f.key] ?? ''}
                   className={f.multiline ? 'span2' : ''} saveKey={`${e.id}:f:${f.key}`}
                   onCommit={(v) => up((c) => ({ fields: { ...c.fields, [f.key]: v } }))} />)}
@@ -226,8 +227,41 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
         <footer className="sheet-foot muted small">
           Criado em {fmtDate(e.createdAt)} · atualizado {relTime(e.updatedAt)}
         </footer>
+        </>}
       </div>
     </div>
+  );
+}
+
+/** Campo que aponta para outro elemento; dá para criar o que falta sem sair da ficha. */
+function RefField({ label, kind, self, value, onChange }: { label: string; kind: EntityKind; self: Id; value: string; onChange: (id: string) => void }) {
+  const d = useCampaign();
+  const toast = useUI((s) => s.toast);
+  const [name, setName] = useState<string | null>(null); // não nulo: escrevendo o nome do novo
+  const what = KINDS[kind].label.toLowerCase();
+  if (name === null) {
+    return (
+      <SelectField label={label} value={value} onChange={(v) => (v === '__new' ? setName('') : onChange(v))}
+        options={[{ value: '', label: '— nenhum —' }, ...d.entities.filter((x) => x.kind === kind && x.id !== self).map((x) => ({ value: x.id, label: x.name })), { value: '__new', label: `+ Criar ${what}…` }]} />
+    );
+  }
+  const create = async () => {
+    const t = name.trim(); if (!t) return;
+    const n = await save(() => createEntity(d.campaign.id, kind, { name: t }));
+    if (!n) return;
+    onChange(n.id); setName(null);
+    toast(`"${n.name}" criado e ligado.`);
+  };
+  return (
+    <form className="field ref-new" onSubmit={(ev) => { ev.preventDefault(); void create(); }}>
+      <label htmlFor={`rn-${self}-${label}`}>{label}: criar {what}</label>
+      <div className="row gap-sm">
+        <input id={`rn-${self}-${label}`} className="input grow" autoFocus value={name} placeholder="Nome" onChange={(ev) => setName(ev.target.value)}
+          onKeyDown={(ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); ev.nativeEvent.stopImmediatePropagation(); setName(null); } }} />
+        <Btn type="submit" size="sm" variant="primary" disabled={!name.trim()}>Criar</Btn>
+        <Btn size="sm" variant="ghost" icon={<X size={14} />} aria-label="Cancelar" title="Cancelar" onClick={() => setName(null)} />
+      </div>
+    </form>
   );
 }
 
@@ -358,15 +392,27 @@ function Connections({ e, conns }: { e: Entity; conns: Connection[] }) {
   const d = useCampaign();
   const { openEntity, toast } = useUI();
   const [adding, setAdding] = useState(false);
-  const [typeId, setTypeId] = useState<string>(d.campaign.relationTypes[0]?.id ?? '');
+  // primeiro com quem, depois a ligação: assim dá para sugerir a que combina com o par
+  const [other, setOther] = useState<Entity | null>(null);
+  const [typeId, setTypeId] = useState('');
+  const [swap, setSwap] = useState(false);
   const [custom, setCustom] = useState('');
 
   const notes = conns.filter((c) => c.other.kind === 'note' && c.source === 'rel');
   const others = conns.filter((c) => !(c.other.kind === 'note' && c.source === 'rel'));
 
-  const add = async (other: Entity) => {
-    const r = await save(() => createRelationship(e.campaignId, e.id, other.id, typeId === '__custom' ? null : typeId || null, typeId === '__custom' ? custom.trim() : ''));
-    if (r) { setAdding(false); setCustom(''); toast(`Conectado a ${other.name}`); }
+  const pick = (o: Entity) => {
+    const hint = likelyRelation(e.kind, o.kind);
+    const type = hint && d.campaign.relationTypes.find((t) => t.label === hint.label);
+    setOther(o); setTypeId(type ? type.id : hint ? '__custom' : ''); setSwap(!!hint?.swap); setCustom(hint && !type ? hint.label : ''); // campanha sem esse tipo: vai como texto
+  };
+  const toggle = () => { setAdding(!adding); setOther(null); };
+  const ready = typeId === '__custom' ? !!custom.trim() : !!typeId;
+  const add = async () => {
+    if (!other || !ready) return;
+    const [from, to] = swap ? [other.id, e.id] : [e.id, other.id];
+    const r = await save(() => createRelationship(e.campaignId, from, to, typeId === '__custom' ? null : typeId, typeId === '__custom' ? custom.trim() : ''));
+    if (r) { setAdding(false); setOther(null); toast(`Conectado a ${other.name}`); }
   };
 
   const newNote = async () => {
@@ -393,21 +439,32 @@ function Connections({ e, conns }: { e: Entity; conns: Connection[] }) {
       <section className="block">
         <div className="block-head">
           <h4><Link2 size={14} /> Conexões <span className="count">{others.length}</span></h4>
-          <Btn size="sm" variant={adding ? 'ghost' : 'subtle'} icon={adding ? <X size={14} /> : <Plus size={14} />} onClick={() => setAdding(!adding)}>
+          <Btn size="sm" variant={adding ? 'ghost' : 'subtle'} icon={adding ? <X size={14} /> : <Plus size={14} />} onClick={toggle}>
             {adding ? 'Cancelar' : 'Conectar'}
           </Btn>
         </div>
         {adding && (
           <div className="conn-add">
-            <div className="row gap">
-              <span className="muted small">{e.name}</span>
-              <select className="input" value={typeId} onChange={(ev) => setTypeId(ev.target.value)} aria-label="Tipo de relação">
-                {d.campaign.relationTypes.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-                <option value="__custom">Rótulo personalizado…</option>
-              </select>
-              {typeId === '__custom' && <input className="input" value={custom} onChange={(ev) => setCustom(ev.target.value)} placeholder="ex.: deve um favor a" />}
-            </div>
-            <EntityPicker onPick={add} exclude={[e.id]} />
+            {!other ? <EntityPicker onPick={pick} exclude={[e.id]} placeholder="Conectar com quem?" /> : (
+              <form className="stack" onSubmit={(ev) => { ev.preventDefault(); void add(); }}>
+                <p className="conn-phrase">
+                  <strong>{swap ? other.name : e.name}</strong>
+                  <select className="input" autoFocus value={typeId} onChange={(ev) => setTypeId(ev.target.value)} aria-label="Tipo de ligação">
+                    <option value="" disabled>escolha a ligação…</option>
+                    {d.campaign.relationTypes.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                    <option value="__custom">escrever outra…</option>
+                  </select>
+                  {typeId === '__custom' && <input className="input" autoFocus value={custom} onChange={(ev) => setCustom(ev.target.value)} placeholder="ex.: deve um favor a" aria-label="Texto da ligação" />}
+                  <strong>{swap ? e.name : other.name}</strong>
+                </p>
+                <div className="row gap-sm wrap">
+                  <Btn size="sm" icon={<ArrowLeftRight size={14} />} onClick={() => setSwap(!swap)}>Inverter</Btn>
+                  <Btn size="sm" variant="ghost" onClick={() => setOther(null)}>Trocar elemento</Btn>
+                  <span className="grow" />
+                  <Btn size="sm" type="submit" variant="primary" disabled={!ready}>Conectar</Btn>
+                </div>
+              </form>
+            )}
           </div>
         )}
         {others.length ? <ul className="link-list">{others.map(row)}</ul> : !adding && <p className="muted small">Nenhuma conexão ainda.</p>}

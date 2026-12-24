@@ -1,5 +1,5 @@
 import { CalendarDays, Plus, Star, Clock, NotebookPen, Users } from 'lucide-react';
-import { localDay } from '../lib/format';
+import { localDay, showDay } from '../lib/format';
 import { useCampaign } from '../lib/campaign';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
 import { useUI } from '../lib/store';
@@ -73,7 +73,7 @@ export function Overview() {
                 <li key={s.id}>
                   <a className="link-row" href={href(campaign.id, 'sessoes', s.id)}>
                     <span className="session-num">{s.number}</span>
-                    <span className="grow">{s.title}<br /><span className="muted small">{s.date < today ? 'atrasada · ' : ''}{new Date(`${s.date}T12:00`).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: 'short' })}</span></span>
+                    <span className="grow">{s.title}<br /><span className="muted small">{s.date && s.date < today ? 'atrasada · ' : ''}{showDay(s.date, { weekday: 'short', day: '2-digit', month: 'short' })}</span></span>
                     <span className="muted small">{s.items.filter((i) => i.status === 'planned').length} pendentes</span>
                   </a>
                 </li>

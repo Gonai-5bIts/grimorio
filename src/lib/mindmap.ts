@@ -258,3 +258,20 @@ export function describeMindMap(all: Entity[], rels: Relationship[], typeLabel: 
   const [first, ...others] = roots.map(node);
   return { posicoes: 'manter', centro: first?.id ?? null, ramos: first?.filhos ?? [], soltos: others };
 }
+
+export const pairKey = (a: Id, b: Id) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+
+/** As ligações que formam os ramos do desenho: as mais curtas que mantêm tudo conectado. As outras
+ *  cruzam o mapa e podem ficar mais claras. Olha as posições, então vale também para mapa feito à mão. */
+export function branchPairs(entities: Entity[], relationships: Relationship[]): Set<string> {
+  const at = new Map(entities.map((e) => [e.id, e.pos]));
+  const len = (l: Link) => { const a = at.get(l.a); const b = at.get(l.b); return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : Infinity; };
+  const group = new Map<Id, Id>(entities.map((e) => [e.id, e.id]));
+  const top = (id: Id): Id => { let r = id; while (group.get(r) !== r) r = group.get(r)!; for (let k = id; k !== r;) { const n = group.get(k)!; group.set(k, r); k = n; } return r; };
+  const out = new Set<string>();
+  for (const { l } of linksOf(entities, relationships).filter((l) => l.line).map((l) => ({ l, d: len(l) })).sort((x, y) => x.d - y.d)) {
+    const a = top(l.a); const b = top(l.b);
+    if (a !== b) { group.set(a, b); out.add(pairKey(l.a, l.b)); }
+  }
+  return out;
+}

@@ -81,10 +81,10 @@ function SaveIndicator() {
   const s = useUI((x) => x.saveState);
   if (s === 'idle') return null;
   return (
-    <span className={`save-ind save-${s}`} role="status" aria-live="polite">
-      {s === 'saving' && <><Loader2 size={13} className="spin" /> Salvando…</>}
-      {s === 'saved' && <><Check size={13} /> Salvo</>}
-      {s === 'error' && <><AlertTriangle size={13} /> Erro ao salvar</>}
+    <span className={`save-ind save-${s}`} role="status" aria-live="polite" title={s === 'saving' ? 'Salvando…' : s === 'saved' ? 'Salvo' : 'Erro ao salvar'}>
+      {s === 'saving' && <><Loader2 size={13} className="spin" /> <span className="hide-sm">Salvando…</span></>}
+      {s === 'saved' && <><Check size={13} /> <span className="hide-sm">Salvo</span></>}
+      {s === 'error' && <><AlertTriangle size={13} /> <span className="hide-sm">Erro ao salvar</span></>}
     </span>
   );
 }

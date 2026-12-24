@@ -1,15 +1,16 @@
 import { useDeferredValue, useMemo, useState } from 'react';
-import { Swords, Check, Clock, PauseCircle, Plus, X, Send, Flag, Search as SearchIcon, Lock } from 'lucide-react';
+import { Swords, Check, Clock, PauseCircle, Plus, X, Send, Flag, Search as SearchIcon, Eye, EyeOff } from 'lucide-react';
 import type { ItemStatus, Session } from '../db/types';
-import { useCampaign } from '../lib/campaign';
+import { pickSession, useCampaign, useResolve } from '../lib/campaign';
 import { KINDS } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { save } from '../lib/save';
 import { createSession, uid, updateSession, type Patch } from '../db/repo';
 import { go, useRoute } from '../lib/router';
+import { Markdown } from '../lib/markdown';
 import { searchAll } from '../lib/search';
 import { Avatar, Btn, Empty, KindChip } from '../components/ui';
-import { SessionSecrets } from '../components/Secrets';
+import { SessionSecrets, sessionSecrets, Veil } from '../components/Secrets';
 
 const STATUS: Record<ItemStatus, { label: string; icon: typeof Check; next: ItemStatus }> = {
   planned: { label: 'Planejado', icon: Clock, next: 'done' },
@@ -17,12 +18,8 @@ const STATUS: Record<ItemStatus, { label: string; icon: typeof Check; next: Item
   postponed: { label: 'Adiado', icon: PauseCircle, next: 'planned' },
 };
 
-/** Sessão escolhida: ?s=<id>, senão a próxima planejada, senão a última. */
-function pickSession(sessions: Session[], wanted: string | null) {
-  if (wanted) { const s = sessions.find((x) => x.id === wanted); if (s) return s; }
-  const sorted = [...sessions].sort((a, b) => a.number - b.number);
-  return sorted.find((s) => s.status === 'planned') ?? sorted.at(-1);
-}
+/** No celular o foco automático abriria o teclado por cima da tela. */
+const hasKeyboard = () => matchMedia('(hover: hover) and (pointer: fine)').matches && innerWidth > 900;
 
 /** Tela para usar durante o jogo: checklist, registro ao vivo e consulta rápida. */
 export function TableModePage() {
@@ -53,6 +50,9 @@ function Table({ s }: { s: Session }) {
   const [q, setQ] = useState('');
   const [secrets, setSecrets] = useState(false);
   const scene = s.linkedIds.map((id) => d.byId.get(id)).filter((e): e is NonNullable<typeof e> => !!e);
+  const resolve = useResolve();
+  const inPlay = sessionSecrets(d.entities, s);
+  const anyVeil = inPlay.here.length > 0 || scene.some((e) => e.secret.trim());
   const dq = useDeferredValue(q);
   const hits = useMemo(() => searchAll(dq, d.entities, []).slice(0, 8), [dq, d.entities]);
   const logLines = s.notes.split('\n').filter((l) => l.trim());
@@ -70,11 +70,11 @@ function Table({ s }: { s: Session }) {
   };
   const toggleScene = (id: string) => up((c) => ({ linkedIds: c.linkedIds.includes(id) ? c.linkedIds.filter((x) => x !== id) : [...c.linkedIds, id] }));
   const finish = async () => {
-    const ok = await confirm({ title: 'Encerrar a sessão?', message: 'Ela fica marcada como jogada. Em seguida você escreve o resumo; o registro ao vivo fica nas anotações.', confirmLabel: 'Encerrar' });
+    const ok = await confirm({ title: 'Encerrar a sessão?', message: 'Ela fica marcada como jogada. Em seguida você escreve o resumo; dá para começar pelo registro ao vivo.', confirmLabel: 'Encerrar' });
     if (!ok) return;
     await up({ status: 'done' });
     toast(`Sessão ${s.number} encerrada.`, 'ok');
-    go(d.campaign.id, 'sessoes', s.id);
+    go(d.campaign.id, 'sessoes', s.id, { resumo: '1' });
   };
 
   return (
@@ -120,23 +120,23 @@ function Table({ s }: { s: Session }) {
           <section className="panel">
             <h2>Registro ao vivo</h2>
             <form className="row gap-sm" onSubmit={(e) => { e.preventDefault(); addLog(); }}>
-              <input className="input grow" value={log} onChange={(e) => setLog(e.target.value)} placeholder="O que acabou de acontecer? (Enter)" aria-label="Registrar acontecimento" autoFocus />
+              <input className="input grow" value={log} onChange={(e) => setLog(e.target.value)} placeholder="O que acabou de acontecer? (Enter)" aria-label="Registrar acontecimento" autoFocus={hasKeyboard()} />
               <Btn type="submit" size="sm" variant="primary" icon={<Send size={14} />} disabled={!log.trim()} aria-label="Registrar" />
             </form>
             {logLines.length === 0
               ? <p className="muted small">Cada linha vai para as anotações da sessão, com a hora.</p>
-              : <ul className="live-log">{[...logLines].reverse().map((l, i) => <li key={logLines.length - i}>{l.replace(/^- /, '')}</li>)}</ul>}
+              : <ul className="live-log">{[...logLines].reverse().map((l, i) => <li key={logLines.length - i}><Markdown text={l.replace(/^- /, '')} resolve={resolve} open={(e) => openEntity(e.id, true)} /></li>)}</ul>}
           </section>
 
           {s.prep.trim() && (
-            <details className="panel"><summary><h2>Preparação</h2></summary><p className="pre-wrap">{s.prep}</p></details>
+            <details className="panel"><summary><h2>Preparação</h2></summary><Markdown text={s.prep} resolve={resolve} open={(e) => openEntity(e.id, true)} /></details>
           )}
         </div>
 
         <div className="stack">
           <section className="panel">
             <div className="row gap-sm"><h2 className="grow">Em cena</h2>
-              <label className="check small"><input type="checkbox" checked={secrets} onChange={(e) => setSecrets(e.target.checked)} /> Mostrar segredos</label>
+              {anyVeil && <Btn size="sm" variant="ghost" icon={secrets ? <EyeOff size={14} /> : <Eye size={14} />} aria-pressed={secrets} onClick={() => setSecrets(!secrets)}>{secrets ? 'Cobrir segredos' : 'Descobrir segredos'}</Btn>}
             </div>
             {scene.length === 0 && <p className="muted small">Busque abaixo e ponha personagens, locais e itens em cena.</p>}
             <ul className="scene-grid">
@@ -150,12 +150,12 @@ function Table({ s }: { s: Session }) {
                     </span>
                   </button>
                   {e.summary && <p className="small">{e.summary}</p>}
-                  {secrets && e.secret && <p className="small scene-secret"><Lock size={11} /> {e.secret}</p>}
+                  {e.secret.trim() && <Veil text={e.secret} label="Só o mestre sabe" openAll={secrets} />}
                   <button type="button" className="scene-remove" aria-label={`Tirar "${e.name}" de cena`} title="Tirar de cena" onClick={() => toggleScene(e.id)}><X size={13} /></button>
                 </li>
               ))}
             </ul>
-            {secrets && <SessionSecrets s={s} compact />}
+            <SessionSecrets s={s} veiled openAll={secrets} />
           </section>
 
           <section className="panel">

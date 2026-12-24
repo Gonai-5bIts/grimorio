@@ -23,7 +23,7 @@ npm test         # testes da camada de dados
 - **Anotações** em markdown simples com links `[[Nome do elemento]]`.
 - **Sessões**: objetivos e eventos planejados (planejado/realizado/adiado), preparação, vínculos, resumo, destaques e "trazer pendências" da sessão anterior.
 - **Linha do tempo** dos eventos, em ordem manual (setas), com filtro por categoria.
-- **Modo mesa**: roteiro da sessão com status, registro ao vivo com hora, elementos em cena (com segredos opcionais) e consulta rápida.
+- **Modo mesa**: roteiro da sessão com status, registro ao vivo com hora, elementos em cena e consulta rápida. Os segredos ficam cobertos até um toque, com botão Revelar ao lado. A ficha abre para leitura (só o preenchido, segredos no topo) e Encerrar leva ao resumo, que pode começar pelo registro ao vivo.
 - **Desfazer/refazer** (Ctrl+Z / Ctrl+Y ou botões no topo), incluindo exclusões com tudo que elas levaram junto. Dentro de um campo de texto vale o desfazer do próprio campo.
 - **Imprimir / PDF** da ficha pelo botão de impressora.
 - **Lembrete de exportação** quando a campanha mudou e a última cópia tem mais de 7 dias.
@@ -31,7 +31,7 @@ npm test         # testes da camada de dados
 - **Segredos a descobrir**: cada segredo liga a pistas (regra das 3 pistas: aviso quando tem menos de 3) e é marcado como revelado na sessão em que saiu. A sessão e o modo mesa mostram os segredos do que está em cena, com botão Revelar; a visão geral mostra quantos já foram revelados.
 - **Mapas**: guarde links de onde o mapa mora (Inkarnate, Drive, wiki…) e/ou envie a imagem (arrastar, colar ou escolher; até 4096 px). Na imagem: zoom, arrastar, tela cheia, marcadores que abrem fichas ou levam a outro mapa (reino › cidade › taverna), lista de marcadores com busca, régua com escala própria. Links só `http(s)`; prévias de imagem externa só carregam ao clicar.
 - **Busca global** (Ctrl+K) por nome, texto, campos e `#tag`, com filtros por tipo e favoritos.
-- **Dados**: IndexedDB com salvamento automático, backups internos (a cada 10 min, ao sair da campanha e antes de exclusões; últimos 10, até 40 MB por campanha), exportação/importação JSON de uma ou todas as campanhas. Importar sempre cria uma cópia nova com IDs novos e confere cada campo do arquivo.
+- **Dados**: IndexedDB com salvamento automático, backups internos (a cada 10 min, ao sair da campanha e antes de exclusões; últimos 10, até 40 MB por campanha), exportação/importação JSON de uma ou todas as campanhas. Importar sempre cria uma cópia nova com IDs novos e confere cada campo do arquivo. Arquivos feitos por uma IA são aceitos em formatos parecidos (nomes no lugar de ids, campos em inglês, segredo em texto, vírgula sobrando), e um relatório mostra o que foi ajustado e o que ficou de fora.
 - **Instalável e offline**: o site publicado vira app (menu do navegador › Instalar) e abre sem internet. Falta de espaço no navegador gera aviso claro em vez de falhar calado.
 
 ## Arquitetura
@@ -53,4 +53,6 @@ As telas leem o banco com consultas reativas (`useLiveQuery`): editar algo em um
 - Imagens são reduzidas (até 640 px, WebP) e guardadas numa tabela própria (`images`), para que editar um texto não releia todas as imagens. No arquivo exportado elas continuam dentro de cada elemento. A importação só aceita imagens embutidas (`data:image/…`), nunca links externos.
 - Banco com migrações versionadas (`src/db/db.ts`); o service worker é gerado no build com a lista exata dos arquivos (`pwa/sw-template.js`).
 - O mapa mental é desenhado a partir das ligações (`src/lib/mindmap.ts`): o elemento mais ligado no centro e os ramos em volta. Elementos novos entram perto do que está ligado a eles.
+- A importação passa por três passos: leitura tolerante (`src/lib/loose-json.ts`), conserto com anotações (`src/db/repair.ts`) e validação (`validateExport`). Campo novo no banco precisa entrar nos dois últimos.
+- No mapa mental, as ligações mais curtas que mantêm tudo conectado ficam fortes; as outras ficam claras até passar o mouse ou selecionar um elemento.
 - O arquivo exportado abre com `guiaParaIA` (instruções) e `mapaMental` (a árvore: `centro`, `ramos`, `ligacao`). Na importação, um arquivo sem posições, com `"posicoes": "automaticas"` ou com um tipo por coluna tem o mapa montado na hora. Restaurar um backup interno nunca muda posições.

@@ -100,6 +100,19 @@ export const KINDS: Record<EntityKind, KindDef> = {
   },
 };
 
+/** Ligação mais provável entre dois tipos, na ordem em que a frase se lê ("Mira mora em Taverna"). */
+const LIKELY: Partial<Record<`${EntityKind}>${EntityKind}`, string>> = {
+  'character>location': 'mora em', 'event>location': 'aconteceu em', 'character>organization': 'trabalha para',
+  'character>event': 'participou de', 'organization>event': 'participou de', 'item>character': 'pertence a',
+  'item>organization': 'pertence a', 'location>organization': 'pertence a', 'character>note': 'citado em',
+  'location>note': 'citado em', 'organization>note': 'citado em', 'item>note': 'citado em', 'event>note': 'citado em', 'quest>note': 'citado em',
+};
+/** `swap`: a frase começa pelo segundo. Sem palpite (dois personagens, por exemplo), a pessoa escolhe. */
+export function likelyRelation(a: EntityKind, b: EntityKind): { label: string; swap: boolean } | null {
+  const direct = LIKELY[`${a}>${b}`]; if (direct) return { label: direct, swap: false };
+  const back = LIKELY[`${b}>${a}`]; return back ? { label: back, swap: true } : null;
+}
+
 export const KIND_ORDER: EntityKind[] = ['character', 'location', 'organization', 'event', 'item', 'quest', 'note'];
 
 export const kindBySection = (s: string) => KIND_ORDER.find((k) => KINDS[k].section === s);

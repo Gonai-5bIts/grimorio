@@ -14,3 +14,9 @@ export function parseNumber(raw: string): number {
   else if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
   return Number(t);
 }
+
+/** Data de sessão (AAAA-MM-DD) para mostrar; vazia ou inválida vira "sem data". */
+export function showDay(day: string, opts: Intl.DateTimeFormatOptions): string {
+  const d = new Date(`${day}T12:00`);
+  return Number.isNaN(d.getTime()) ? 'sem data' : d.toLocaleDateString('pt-BR', opts);
+}

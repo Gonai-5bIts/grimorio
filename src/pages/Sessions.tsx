@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  CalendarDays, Plus, Trash2, ArrowLeft, Check, Clock, PauseCircle, X, Target, Zap, History, Link2,
+  CalendarDays, Plus, Trash2, ArrowLeft, Check, Clock, PauseCircle, X, Target, Zap, History, Link2, Swords, ListPlus,
 } from 'lucide-react';
 import type { ItemStatus, Session, SessionItem } from '../db/types';
 import { useCampaign, useLinkSuggest } from '../lib/campaign';
 import { useUI } from '../lib/store';
-import { save } from '../lib/save';
+import { flushPending, save } from '../lib/save';
+import { showDay } from '../lib/format';
 import { createSession, deleteSession, updateSession, uid, type Patch } from '../db/repo';
 import { go, href, useRoute } from '../lib/router';
 import { AutoText, Avatar, Btn, Empty } from '../components/ui';
@@ -48,7 +49,7 @@ export function SessionsPage() {
                     <span className="session-num lg">{s.number}</span>
                     <span className="grow">
                       <strong>{s.title}</strong>
-                      <span className="muted small block">{new Date(`${s.date}T12:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })} · {s.items.length ? `${done}/${s.items.length} ${s.items.length === 1 ? 'item' : 'itens'}` : 'sem itens'}</span>
+                      <span className="muted small block">{showDay(s.date, { day: '2-digit', month: 'short', year: 'numeric' })} · {s.items.length ? `${done}/${s.items.length} ${s.items.length === 1 ? 'item' : 'itens'}` : 'sem itens'}</span>
                     </span>
                     <span className={`pill ${s.status}`}>{s.status === 'done' ? 'Jogada' : 'Planejada'}</span>
                   </a>
@@ -86,6 +87,25 @@ function SessionEditor({ s }: { s: Session }) {
     }));
     toast(`${pending.length} item(ns) e ${links.length} vínculo(s) trazidos da sessão ${prev.number}.`);
   };
+
+  // veio de "Encerrar sessão": leva direto ao resumo
+  const toSummary = useRoute().query.get('resumo') === '1';
+  const summaryBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!toSummary) return;
+    const t = setTimeout(() => {
+      summaryBox.current?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      summaryBox.current?.querySelector('textarea')?.focus({ preventScroll: true });
+    }, 60);
+    return () => clearTimeout(t);
+  }, [toSummary]);
+  const log = s.notes.split('\n').flatMap((l) => { const m = /^- \[\d{1,2}:\d{2}\]\s*(.+)$/.exec(l.trim()); return m ? [`- ${m[1]}`] : []; });
+  const logUsed = log.length > 0 && log.every((l) => s.summary.includes(l));
+  const useLog = () => {
+    flushPending(`${s.id}:summary`);
+    void up((c) => ({ summary: [c.summary.trimEnd(), ...log.filter((l) => !c.summary.includes(l))].filter(Boolean).join('\n') }));
+  };
+  const play = () => { flushPending(`${s.id}:`); go(d.campaign.id, 'mesa', null, { s: s.id }); };
 
   const remove = async () => {
     await save(() => deleteSession(s.id));
@@ -125,6 +145,7 @@ function SessionEditor({ s }: { s: Session }) {
         <Btn variant="ghost" className="only-sm" icon={<ArrowLeft size={16} />} aria-label="Voltar à lista" onClick={() => go(d.campaign.id, 'sessoes')} />
         <span className="session-num lg">{s.number}</span>
         <AutoText value={s.title} saveKey={`${s.id}:title`} onCommit={(title) => up({ title })} inputClass="title-input" className="grow" />
+        {s.status === 'planned' && <Btn variant="primary" icon={<Swords size={16} />} title="Abrir esta sessão no modo mesa" onClick={play}>Jogar</Btn>}
         <HoldBtn variant="ghost" icon={<Trash2 size={16} />} aria-label="Excluir sessão (segure)" title="Excluir sessão" onConfirm={remove}
           hint={`Segure para excluir a sessão ${s.number}. Ela e todas as anotações serão apagadas.`} />
       </header>
@@ -177,7 +198,10 @@ function SessionEditor({ s }: { s: Session }) {
         </div>
 
         <div className="session-cols">
-          <AutoText label="Resumo da sessão" multiline rows={4} value={s.summary} saveKey={`${s.id}:summary`} onCommit={(summary) => up({ summary })} suggest={suggest} placeholder="O que aconteceu (preencha depois de jogar)" />
+          <div ref={summaryBox} className="summary-box">
+            <AutoText label="Resumo da sessão" multiline rows={4} value={s.summary} saveKey={`${s.id}:summary`} onCommit={(summary) => up({ summary })} suggest={suggest} placeholder="O que aconteceu (preencha depois de jogar)" />
+            {log.length > 0 && !logUsed && <Btn size="sm" icon={<ListPlus size={14} />} onClick={useLog}>Usar o registro ao vivo ({log.length})</Btn>}
+          </div>
           <AutoText label="Acontecimentos importantes" multiline rows={4} value={s.highlights} saveKey={`${s.id}:hl`} onCommit={(highlights) => up({ highlights })} suggest={suggest} placeholder="Decisões, mortes, segredos revelados…" />
         </div>
       </div>

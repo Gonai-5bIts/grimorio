@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { Entity, EntityKind, Id } from '../db/types';
 import { useCampaign } from '../lib/campaign';
-import { KINDS, KIND_ORDER } from '../lib/kinds';
+import { KINDS, KIND_ORDER, likelyRelation } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { save } from '../lib/save';
 import {
@@ -22,11 +22,11 @@ import { createBackup } from '../db/io';
 import { withoutHistory } from '../lib/history';
 import { useRoute } from '../lib/router';
 import { norm } from '../lib/search';
-import { layoutMindMap, NODE_W, placeMissing } from '../lib/mindmap';
+import { branchPairs, layoutMindMap, NODE_W, pairKey, placeMissing } from '../lib/mindmap';
 import { Btn, KindIcon } from '../components/ui';
 
 type ENode = Node<{ e: Entity; dim: boolean; hl: boolean }, 'entity'>;
-type EEdge = Edge<{ label: string; color: string; derived: boolean; curve: number }, 'floating'>;
+type EEdge = Edge<{ label: string; color: string; derived: boolean; curve: number; faint?: boolean }, 'floating'>;
 
 export function MindMap() {
   // uma instância por campanha: enquadramento e filtros de uma não passam para a outra
@@ -60,9 +60,10 @@ function MapInner() {
   const [hidden, setHidden] = useState<EntityKind[]>(saved.hidden ?? []);
   const [tag, setTag] = useState<string>(saved.tag ?? '');
   const [showDerived, setShowDerived] = useState<boolean>(saved.showDerived ?? true);
+  const [soft, setSoft] = useState<boolean>(saved.soft ?? true);
   const [q, setQ] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
-  useEffect(() => { localStorage.setItem(fkey, JSON.stringify({ hidden, tag, showDerived })); }, [fkey, hidden, tag, showDerived]);
+  useEffect(() => { localStorage.setItem(fkey, JSON.stringify({ hidden, tag, showDerived, soft })); }, [fkey, hidden, tag, showDerived, soft]);
 
   const [selEdge, setSelEdge] = useState<Id | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; fx: number; fy: number } | null>(null);
@@ -147,6 +148,22 @@ function MapInner() {
     return list;
   }, [d.relationships, d.relType, visible, visibleIds, showDerived, selEdge]);
 
+  // ligações que só cruzam o mapa ficam claras, para os ramos aparecerem; passar o mouse ou
+  // selecionar um elemento acende todas as dele. Mapa pequeno não precisa disso
+  const branches = useMemo(() => (soft && d.entities.length >= 15 ? branchPairs(d.entities, d.relationships) : null), [soft, d.entities, d.relationships]);
+  const [hover, setHover] = useState<Id | null>(null);
+  const picked = nodes.filter((n) => n.selected).map((n) => n.id).join('|');
+  const shownEdges = useMemo<EEdge[]>(() => {
+    if (!branches) return edges;
+    const lit = new Set([...picked.split('|'), hover]);
+    const named = new Set(edges.filter((e) => !e.data!.derived).map((e) => pairKey(e.source, e.target)));
+    return edges.map((e) => {
+      const k = pairKey(e.source, e.target);
+      const faint = !lit.has(e.source) && !lit.has(e.target) && !e.selected && (!branches.has(k) || (e.data!.derived && named.has(k)));
+      return faint ? { ...e, data: { ...e.data!, faint } } : e;
+    });
+  }, [edges, branches, picked, hover]);
+
   // ---- foco vindo da ficha ("Ver no mapa") ----
   const focusId = route.query.get('foco');
   useEffect(() => {
@@ -180,8 +197,13 @@ function MapInner() {
 
   const onConnect = async (c: FlowConnection) => {
     if (!c.source || !c.target || c.source === c.target) return;
-    const r = await save(() => createRelationship(d.campaign.id, c.source, c.target, null, ''));
-    if (r) { setSelEdge(r.id); toast('Conexão criada. Escolha o tipo no painel.', 'info'); }
+    // sugere o tipo pelo par (personagem e local: "mora em"); dá para trocar no painel
+    const a = d.byId.get(c.source); const b = d.byId.get(c.target);
+    const hint = a && b ? likelyRelation(a.kind, b.kind) : null;
+    const type = hint && d.campaign.relationTypes.find((t) => t.label === hint.label);
+    const [from, to] = hint?.swap ? [c.target, c.source] : [c.source, c.target];
+    const r = await save(() => createRelationship(d.campaign.id, from, to, type ? type.id : null, hint && !type ? hint.label : ''));
+    if (r) { setSelEdge(r.id); toast(hint ? `Conexão criada: "${hint.label}". Troque no painel se não for isso.` : 'Conexão criada. Escolha o tipo no painel.', 'info'); }
   };
 
   const onBeforeDelete: OnBeforeDelete<ENode, EEdge> = async ({ nodes: ns, edges: es }) => {
@@ -237,10 +259,10 @@ function MapInner() {
         setMenu({ x: ev.clientX - b.left, y: ev.clientY - b.top, fx: fp.x - NODE_W / 2, fy: fp.y - 28 });
       }}>
       <ReactFlow<ENode, EEdge>
-        nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+        nodes={nodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onNodeDragStart={onNodeDragStart} onNodeDragStop={onNodeDragStop}
-        onNodeClick={onNodeClick}
+        onNodeClick={onNodeClick} onNodeMouseEnter={(_, n) => setHover(n.id)} onNodeMouseLeave={() => setHover(null)}
         onEdgeClick={(_, e) => { if (!e.data?.derived) setSelEdge(e.id); }}
         onPaneClick={() => { setSelEdge(null); setMenu(null); }}
         onConnect={onConnect} onBeforeDelete={onBeforeDelete}
@@ -303,6 +325,7 @@ function MapInner() {
               </div>
             )}
             <label className="check"><input type="checkbox" checked={showDerived} onChange={(e) => setShowDerived(e.target.checked)} /> Mostrar hierarquia e campos (linhas tracejadas)</label>
+            <label className="check"><input type="checkbox" checked={soft} onChange={(e) => setSoft(e.target.checked)} /> Clarear ligações que cruzam os ramos</label>
             <div className="row gap end">
               <Btn size="sm" variant="ghost" onClick={() => { setHidden([]); setTag(''); }}>Mostrar tudo</Btn>
               <Btn size="sm" variant="ghost" icon={<X size={14} />} onClick={() => setFiltersOpen(false)}>Fechar</Btn>
@@ -434,14 +457,15 @@ function FloatingEdge({ id, source, target, data, selected }: EdgeProps<EEdge>) 
   const lx = 0.25 * p1.x + 0.5 * c.x + 0.25 * p2.x; const ly = 0.25 * p1.y + 0.5 * c.y + 0.25 * p2.y;
   const ang = Math.atan2(p2.y - c.y, p2.x - c.x);
   const ah = 8;
+  const strong = data.faint ? 0.18 : data.derived ? 0.55 : 0.9;
   const arrow = `M ${p2.x} ${p2.y} L ${p2.x - ah * Math.cos(ang - 0.45)} ${p2.y - ah * Math.sin(ang - 0.45)} L ${p2.x - ah * Math.cos(ang + 0.45)} ${p2.y - ah * Math.sin(ang + 0.45)} Z`;
   return (
     <>
       <BaseEdge id={id} path={path} interactionWidth={18}
-        style={{ stroke: data.color, strokeWidth: selected ? 2.6 : 1.6, strokeDasharray: data.derived ? '5 5' : undefined, opacity: data.derived ? 0.55 : 0.9 }} />
-      <path d={arrow} fill={data.color} opacity={data.derived ? 0.55 : 0.9} />
+        style={{ stroke: data.color, strokeWidth: selected ? 2.6 : 1.6, strokeDasharray: data.derived ? '5 5' : undefined, opacity: strong, transition: 'opacity .2s' }} />
+      <path d={arrow} fill={data.color} opacity={strong} />
       <EdgeLabelRenderer>
-        <div className={`edge-label ${data.derived ? 'derived' : ''} ${selected ? 'sel' : ''}`}
+        <div className={`edge-label ${data.derived ? 'derived' : ''} ${data.faint ? 'faint' : ''} ${selected ? 'sel' : ''}`}
           style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)`, '--c': data.color } as React.CSSProperties}>
           {data.label}
         </div>

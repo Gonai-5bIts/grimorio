@@ -8,6 +8,7 @@ import { errorMessage } from './lib/save';
 import { Shell } from './components/Shell';
 import { Drawer } from './components/EntitySheet';
 import { ConfirmDialog, Toasts } from './components/Overlays';
+import { ImportReportDialog } from './components/ImportReport';
 import { Loading } from './components/motion';
 import { CampaignsPage } from './pages/Campaigns';
 import { Overview } from './pages/Overview';
@@ -44,6 +45,7 @@ export default function App() {
           </CampaignProvider>
         )
         : <CampaignsPage />}
+      <ImportReportDialog />
       <ConfirmDialog />
       <Toasts />
     </>

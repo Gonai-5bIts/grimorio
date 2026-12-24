@@ -1,20 +1,19 @@
-import { useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Download, Upload, Plus, X, RotateCcw, Save, HardDrive } from 'lucide-react';
+import { Download, Plus, X, RotateCcw, Save, HardDrive } from 'lucide-react';
 import { db } from '../db/db';
 import { useCampaign } from '../lib/campaign';
 import { useUI } from '../lib/store';
 import { save } from '../lib/save';
 import { updateCampaign, uid } from '../db/repo';
-import { createBackup, downloadAll, downloadCampaign, importFile, restoreBackup, slug } from '../db/io';
+import { createBackup, downloadAll, downloadCampaign, restoreBackup, slug } from '../db/io';
 import { AiGuideBtn, HoldBtn, ProgressBtn } from '../components/motion';
+import { ImportBtn } from '../components/ImportReport';
 import { go } from '../lib/router';
 import { AutoText, Btn } from '../components/ui';
 
 export function SettingsPage() {
   const { campaign, relationships } = useCampaign();
   const { toast } = useUI();
-  const file = useRef<HTMLInputElement>(null);
   const backups = useLiveQuery(() => db.backups.where('campaignId').equals(campaign.id).reverse().sortBy('createdAt'), [campaign.id]);
   const storage = useLiveQuery(async () => {
     const est = await navigator.storage?.estimate?.();
@@ -72,13 +71,8 @@ export function SettingsPage() {
         <div className="row gap wrap">
           <ProgressBtn variant="primary" icon={<Download size={16} />} doneLabel="Exportada" run={() => downloadCampaign(campaign.id, `${slug(campaign.name)}.json`)}>Exportar esta campanha</ProgressBtn>
           <ProgressBtn icon={<HardDrive size={16} />} doneLabel="Backup baixado" run={downloadAll}>Backup de todas as campanhas</ProgressBtn>
-          <Btn icon={<Upload size={16} />} onClick={() => file.current?.click()}>Importar arquivo</Btn>
+          <ImportBtn>Importar arquivo</ImportBtn>
           <AiGuideBtn />
-          <input ref={file} type="file" accept=".json,application/json" hidden onChange={async (e) => {
-            const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
-            try { const { ids, redrawn } = await importFile(await f.text()); toast(`${ids.length} campanha(s) importada(s).${redrawn ? ' O mapa mental foi montado a partir das ligações.' : ''}`); if (ids.length === 1) go(ids[0], 'visao'); }
-            catch (err) { toast(err instanceof Error ? err.message : 'Falha ao importar.', 'error'); }
-          }} />
         </div>
       </section>
 

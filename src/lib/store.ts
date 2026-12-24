@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Id } from '../db/types';
+import type { ImportReport } from '../db/io';
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -19,6 +20,9 @@ interface UI {
   dismissToast: (id: number) => void;
   confirmReq: ConfirmReq | null;
   confirm: (o: { title: string; message: string; confirmLabel?: string; danger?: boolean }) => Promise<boolean>;
+  /** resultado da última importação, enquanto a janela dele está aberta */
+  importReport: ImportReport | null;
+  setImportReport: (r: ImportReport | null) => void;
   sidebarOpen: boolean;
   setSidebarOpen: (v: boolean) => void;
 }
@@ -48,6 +52,8 @@ export const useUI = create<UI>((set, get) => ({
   confirm: ({ title, message, confirmLabel = 'Confirmar', danger = false }) =>
     new Promise<boolean>((resolve) =>
       set({ confirmReq: { title, message, confirmLabel, danger, resolve: (ok) => { set({ confirmReq: null }); resolve(ok); } } })),
+  importReport: null,
+  setImportReport: (importReport) => set({ importReport }),
   sidebarOpen: false,
   setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
 }));
