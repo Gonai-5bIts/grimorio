@@ -40,12 +40,12 @@ export function SearchPage() {
 
       {q && (
         <div className="filter-chips" role="group" aria-label="Filtrar por tipo">
-          {KIND_ORDER.filter((k) => countOf(k)).map((k) => (
+          {KIND_ORDER.filter((k) => countOf(k) || types.includes(k)).map((k) => (
             <button key={k} type="button" className="chip chip-btn" aria-pressed={types.includes(k)} style={{ '--k': KINDS[k].color } as React.CSSProperties} onClick={() => toggle(k)}>
               {KINDS[k].plural} <span className="count">{countOf(k)}</span>
             </button>
           ))}
-          {countOf('session') > 0 && (
+          {(countOf('session') > 0 || types.includes('session')) && (
             <button type="button" className="chip chip-btn" aria-pressed={types.includes('session')} style={{ '--k': '#cfc6b6' } as React.CSSProperties} onClick={() => toggle('session')}>
               Sessões <span className="count">{countOf('session')}</span>
             </button>
@@ -81,6 +81,8 @@ export function SearchPage() {
             </li>
           ))}
         </ul>
+      ) : hits.length ? (
+        <p className="muted pad">Os filtros escondem {hits.length === 1 ? 'o único resultado' : `os ${hits.length} resultados`}. <button type="button" className="linklike" onClick={() => { setTypes([]); setFavOnly(false); }}>Limpar filtros</button></p>
       ) : <p className="muted pad"><SearchIcon size={16} /> Nada encontrado para “{q}”.</p>)}
 
       {tagCounts.length > 0 && (

@@ -9,7 +9,8 @@ import { AiGuideBtn, HoldBtn, ProgressBtn } from '../components/motion';
 import { createSample } from '../db/sample';
 import { go } from '../lib/router';
 import { useUI } from '../lib/store';
-import { save } from '../lib/save';
+import { save, saved } from '../lib/save';
+import { plural } from '../lib/format';
 import { Btn, Empty, relTime } from '../components/ui';
 
 export function CampaignsPage() {
@@ -75,7 +76,7 @@ export function CampaignsPage() {
               <h2>{c.name}</h2>
               {c.system && <span className="muted small">{c.system}</span>}
               <p className="clamp2">{c.description || <span className="muted">Sem premissa.</span>}</p>
-              <span className="muted small">{counts?.get(c.id) ?? 0} elementos · editada {relTime(c.updatedAt)}</span>
+              <span className="muted small">{plural(counts?.get(c.id) ?? 0, 'elemento', 'elementos')} · editada {relTime(c.updatedAt)}</span>
             </a>
             <div className="campaign-tools">
               <ProgressBtn size="sm" variant="ghost" icon={<Download size={14} />} title="Exportar JSON" aria-label={`Exportar ${c.name}`}
@@ -84,8 +85,7 @@ export function CampaignsPage() {
                 hint="Segure para excluir a campanha inteira deste navegador. Um arquivo JSON com tudo é baixado antes, por segurança."
                 onConfirm={async () => {
                   await downloadCampaign(c.id, `${slug(c.name)}-antes-de-excluir.json`);
-                  await save(() => deleteCampaign(c.id));
-                  toast('Campanha excluída. A cópia em JSON foi baixada.', 'info');
+                  if (await saved(() => deleteCampaign(c.id))) toast('Campanha excluída. A cópia em JSON foi baixada.', 'info');
                 }} />
             </div>
           </li>

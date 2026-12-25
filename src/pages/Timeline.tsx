@@ -19,9 +19,10 @@ const byOrder = (a: Entity, b: Entity) => orderOf(a) - orderOf(b) || a.createdAt
 export function TimelinePage() {
   const d = useCampaign();
   const { openEntity } = useUI();
-  const [cat, setCat] = useState('');
+  const [picked, setCat] = useState('');
   const all = useMemo(() => d.entities.filter((e) => e.kind === 'event').sort(byOrder), [d.entities]);
   const cats = [...new Set(all.map((e) => e.category).filter(Boolean))];
+  const cat = cats.length > 1 && cats.includes(picked) ? picked : ''; // a categoria escolhida pode ter sumido
   const list = cat ? all.filter((e) => e.category === cat) : all;
 
   /** grava a ordem de todos de uma vez (um único passo de desfazer) */

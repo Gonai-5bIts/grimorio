@@ -16,7 +16,16 @@ export function errorMessage(err: unknown, fallback = 'Falha ao salvar.'): strin
 
 // Toda gravação passa por aqui: mostra "Salvando…/Salvo" e trata erros.
 let inflight = 0;
-export async function save<T>(fn: () => Promise<T>): Promise<T | undefined> {
+const running = new Set<Promise<unknown>>();
+export function save<T>(fn: () => Promise<T>): Promise<T | undefined> {
+  const p = write(fn); // nunca rejeita: em erro avisa e devolve undefined
+  running.add(p); void p.finally(() => running.delete(p));
+  return p;
+}
+/** Como `save`, mas diz se gravou mesmo: use antes de avisar que deu certo. */
+export const saved = async (fn: () => Promise<unknown>): Promise<boolean> => (await save(async () => { await fn(); return true; })) === true;
+
+async function write<T>(fn: () => Promise<T>): Promise<T | undefined> {
   const ui = useUI.getState();
   inflight++;
   ui.setSaveState('saving');
@@ -53,6 +62,12 @@ export function flushPending(prefix = '') {
     if (!key.startsWith(prefix)) continue;
     clearTimeout(timer); pending.delete(key); run();
   }
+}
+
+/** Descarrega o que está esperando e aguarda as gravações terminarem. Não chame de dentro de um `save`. */
+export async function settled() {
+  flushPending();
+  while (running.size) await Promise.all([...running]);
 }
 
 export const hasPending = () => pending.size > 0 || inflight > 0;

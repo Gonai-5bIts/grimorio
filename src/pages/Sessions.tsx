@@ -5,8 +5,8 @@ import {
 import type { ItemStatus, Session, SessionItem } from '../db/types';
 import { useCampaign, useLinkSuggest } from '../lib/campaign';
 import { useUI } from '../lib/store';
-import { flushPending, save } from '../lib/save';
-import { showDay } from '../lib/format';
+import { flushPending, save, saved } from '../lib/save';
+import { plural, showDay } from '../lib/format';
 import { createSession, deleteSession, updateSession, uid, type Patch } from '../db/repo';
 import { go, href, useRoute } from '../lib/router';
 import { AutoText, Avatar, Btn, Empty } from '../components/ui';
@@ -68,7 +68,7 @@ function SessionEditor({ s }: { s: Session }) {
   const d = useCampaign();
   const { openEntity, toast } = useUI();
   const [linking, setLinking] = useState(false);
-  const up = (patch: Patch<Session>) => save(() => updateSession(s.id, patch));
+  const up = (patch: Patch<Session>) => saved(() => updateSession(s.id, patch));
   const suggest = useLinkSuggest();
   const prev = d.sessions.filter((x) => x.number < s.number).sort((a, b) => b.number - a.number)[0];
   const linked = s.linkedIds.map((id) => d.byId.get(id)).filter(Boolean) as NonNullable<ReturnType<typeof d.byId.get>>[];
@@ -76,16 +76,16 @@ function SessionEditor({ s }: { s: Session }) {
   const setItem = (id: string, patch: Partial<SessionItem>) => up((c) => ({ items: c.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) }));
   const addItem = (kind: SessionItem['kind']) => up((c) => ({ items: [...c.items, { id: uid(), kind, text: '', status: 'planned' }] }));
 
-  const carry = () => {
+  const carry = async () => {
     if (!prev) return;
     const pending = prev.items.filter((i) => i.status !== 'done' && !s.items.some((x) => x.text === i.text));
     const links = prev.linkedIds.filter((id) => !s.linkedIds.includes(id));
     if (!pending.length && !links.length) { toast('Nada pendente na sessão anterior.', 'info'); return; }
-    up((c) => ({
+    const ok = await up((c) => ({
       items: [...c.items, ...pending.map((i) => ({ ...i, id: uid(), status: 'planned' as const }))],
       linkedIds: [...new Set([...c.linkedIds, ...links])],
     }));
-    toast(`${pending.length} item(ns) e ${links.length} vínculo(s) trazidos da sessão ${prev.number}.`);
+    if (ok) toast(`Trouxe da sessão ${prev.number}: ${plural(pending.length, 'item', 'itens')} e ${plural(links.length, 'vínculo', 'vínculos')}.`);
   };
 
   // veio de "Encerrar sessão": leva direto ao resumo
@@ -108,8 +108,7 @@ function SessionEditor({ s }: { s: Session }) {
   const play = () => { flushPending(`${s.id}:`); go(d.campaign.id, 'mesa', null, { s: s.id }); };
 
   const remove = async () => {
-    await save(() => deleteSession(s.id));
-    go(d.campaign.id, 'sessoes');
+    if (await saved(() => deleteSession(s.id))) go(d.campaign.id, 'sessoes');
   };
 
   const itemList = (kind: SessionItem['kind'], title: string, Icon: typeof Target) => {
@@ -151,8 +150,12 @@ function SessionEditor({ s }: { s: Session }) {
       </header>
       <div className="sheet-body">
         <div className="row gap wrap">
-          <div className="field"><label htmlFor="sd">Data</label><input id="sd" type="date" className="input" value={s.date} onChange={(e) => up({ date: e.target.value })} /></div>
-          <div className="field"><label htmlFor="sn">Número</label><input id="sn" type="number" min={0} className="input num-input" defaultValue={s.number} key={s.number} onBlur={(e) => { const n = Number(e.target.value); if (n !== s.number && Number.isFinite(n)) up({ number: n }); }} /></div>
+          <AutoText label="Data" type="date" value={s.date} saveKey={`${s.id}:date`} onCommit={(date) => up({ date })} />
+          <div className="field"><label htmlFor="sn">Número</label><input id="sn" type="number" min={0} className="input num-input" defaultValue={s.number} key={s.number} onBlur={(e) => {
+            const n = e.target.value.trim() === '' ? NaN : Number(e.target.value);
+            if (!Number.isInteger(n) || n < 0) e.target.value = String(s.number); // vazio ou inválido: volta ao número que estava
+            else if (n !== s.number) up({ number: n });
+          }} /></div>
           <Segmented className="labeled" label="Estado da sessão">
             <button type="button" aria-pressed={s.status === 'planned'} onClick={() => up({ status: 'planned' })}>Planejada</button>
             <button type="button" aria-pressed={s.status === 'done'} onClick={() => up({ status: 'done' })}>Jogada</button>

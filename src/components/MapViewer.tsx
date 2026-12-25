@@ -58,7 +58,7 @@ interface Props {
   onOpenPin: (p: MapPin, target: 'entity' | 'map') => void;
   onEditPin: (p: MapPin) => void;
   onDeletePin: (p: MapPin) => void;
-  onSaveScale: (s: NonNullable<CampaignMap['scale']>) => void;
+  onSaveScale: (s: NonNullable<CampaignMap['scale']>) => Promise<boolean>;
   tools?: ReactNode; // botões extras na barra (trocar/remover imagem)
 }
 
@@ -185,7 +185,7 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
 
   const down = (e: React.PointerEvent) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if ((e.target as HTMLElement).closest('.atlas-pop, .atlas-pin, .atlas-scale-form')) return;
+    if ((e.target as HTMLElement).closest('.atlas-pop, .atlas-pin, .atlas-scale-form, .atlas-hint')) return;
     stage.current!.setPointerCapture(e.pointerId);
     const p = local(e); ptrs.current.set(e.pointerId, p);
     if (ptrs.current.size === 1) gest.current = { kind: 'pan', s: p, v: viewRef.current, moved: false };
@@ -264,11 +264,12 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   const measureText = (d: number) => (sc && sc.px > 0 ? `${fmtNum((d / sc.px) * sc.units)} ${sc.label}` : `${Math.round(d)} px`);
   const [units, setUnits] = useState(''); const [unitLabel, setUnitLabel] = useState('');
   useEffect(() => { if (mode === 'scale') { setUnits(sc ? String(sc.units).replace('.', ',') : ''); setUnitLabel(sc?.label ?? 'km'); } }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
-  const saveScale = (ev: React.FormEvent) => {
+  const saveScale = async (ev: React.FormEvent) => {
     ev.preventDefault();
     const n = parseNumber(units);
     if (!(n > 0) || pts.length < 2) { toast('Informe um número maior que zero.', 'error'); return; }
-    props.onSaveScale({ px: dist(pts[0], pts[1]), units: n, label: unitLabel.trim() || 'km' });
+    const ok = await props.onSaveScale({ px: dist(pts[0], pts[1]), units: n, label: unitLabel.trim() || 'km' });
+    if (!ok) return;
     setMode('measure');
     toast('Escala salva. Agora é só medir.');
   };

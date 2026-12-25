@@ -7,7 +7,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 
 /** Mantém o Tab circulando dentro de `root` (janelas modais). */
 export function trapTab(e: KeyboardEvent, root: HTMLElement) {
-  const els = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
+  const els = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => (x.checkVisibility ? x.checkVisibility() : x.getClientRects().length > 0));
   if (!els.length) return;
   const first = els[0]; const last = els[els.length - 1];
   const inside = root.contains(document.activeElement);

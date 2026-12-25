@@ -5,10 +5,13 @@ import { useSyncExternalStore } from 'react';
 //   #/c/<id>/<secao>[/<sub>][?q=...]
 export interface Route { campaignId: string | null; section: string; sub: string | null; query: URLSearchParams }
 
+/** Endereço copiado pela metade ("100%") não pode impedir o app de abrir. */
+const decode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
+
 function parse(): Route {
   const raw = location.hash.replace(/^#\/?/, '');
   const [path, qs = ''] = raw.split('?');
-  const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
+  const parts = path.split('/').filter(Boolean).map(decode);
   const query = new URLSearchParams(qs);
   if (parts[0] !== 'c' || !parts[1]) return { campaignId: null, section: '', sub: null, query };
   return { campaignId: parts[1], section: parts[2] || 'visao', sub: parts[3] ?? null, query };

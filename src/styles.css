@@ -611,7 +611,8 @@ select.input { cursor: pointer; }
   .map-filters { width: calc(100vw - 30px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  /* uma volta só: as animações sem fim parariam de girar, não acelerariam */
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   /* o enchimento de "segurar para confirmar" é informação, não enfeite: continua */
   .hold-btn.is-holding::before { transition-duration: var(--hold) !important; }
   .btn-magnet { translate: none; }
@@ -822,6 +823,8 @@ details.panel > summary h2 { display: inline; }
 .fav-star > svg { grid-area: 1 / 1; }
 .fav-fill { clip-path: inset(100% 0 0 0); transition: clip-path .4s var(--ease); }
 .fav-star.is-on .fav-fill { clip-path: inset(0 0 0 0); }
+.fav-star.is-on.burst .fav-fill { animation: fav-fill .4s var(--ease); } /* o pulo recria a estrela: a transição não roda */
+@keyframes fav-fill { from { clip-path: inset(100% 0 0 0); } }
 .fav-star.burst { animation: fav-pop .55s var(--spring); }
 .fav-star.burst::before, .fav-star.burst::after { content: ''; position: absolute; left: 50%; top: 50%; pointer-events: none; }
 .fav-star.burst::before {

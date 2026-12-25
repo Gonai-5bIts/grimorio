@@ -66,6 +66,12 @@ const safeImage = (v: unknown) => (typeof v === 'string' && /^data:image\/(png|j
 const color = (v: unknown) => (typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v) ? v : '#a8a296');
 const ITEM_STATUS = ['planned', 'done', 'postponed'] as const;
 
+/** Id repetido numa lista ganha um novo: editar um item mexeria nos dois. */
+function uniqueIds<T extends { id: Id }>(list: T[]): T[] {
+  const seen = new Set<Id>();
+  return list.map((x) => { const y = seen.has(x.id) ? { ...x, id: uid() } : x; seen.add(y.id); return y; });
+}
+
 /** Migrações do formato de exportação: versão N → N+1. Hoje só existe a 1. */
 const MIGRATIONS: Record<number, (d: Record<string, any>) => Record<string, any>> = {};
 
@@ -75,13 +81,13 @@ function sanitizeEntity(e: Record<string, any>, now: number): Entity {
     id: e.id, campaignId: str(e.campaignId), kind: e.kind,
     name: str(e.name, 'Sem nome'), category: str(e.category), image: safeImage(e.image), summary: str(e.summary),
     fields: strRec(e.fields), content: str(e.content), secret: str(e.secret),
-    customFields: (Array.isArray(e.customFields) ? e.customFields : []).filter(isObj).map((f) => ({
+    customFields: uniqueIds((Array.isArray(e.customFields) ? e.customFields : []).filter(isObj).map((f) => ({
       id: str(f.id) || uid(), label: str(f.label), value: str(f.value), ...(f.secret ? { secret: true } : {}),
-    })),
-    secrets: (Array.isArray(e.secrets) ? e.secrets : []).filter(isObj).map((x) => ({
+    }))),
+    secrets: uniqueIds((Array.isArray(e.secrets) ? e.secrets : []).filter(isObj).map((x) => ({
       id: str(x.id) || uid(), text: str(x.text), clueIds: strArr(x.clueIds), revealed: !!x.revealed,
       revealedIn: typeof x.revealedIn === 'string' ? x.revealedIn : null,
-    })),
+    }))),
     tags: strArr(e.tags), favorite: !!e.favorite, parentId: typeof e.parentId === 'string' ? e.parentId : null, pos,
     createdAt: num(e.createdAt, now), updatedAt: num(e.updatedAt, now),
   };
@@ -91,10 +97,10 @@ function sanitizeSession(s: Record<string, any>, i: number, now: number): Sessio
   return {
     id: str(s.id) || uid(), campaignId: str(s.campaignId), number: num(s.number, i + 1), title: str(s.title, `Sessão ${i + 1}`),
     date: str(s.date), status: s.status === 'done' ? 'done' : 'planned',
-    items: (Array.isArray(s.items) ? s.items : []).filter(isObj).map((it) => ({
+    items: uniqueIds((Array.isArray(s.items) ? s.items : []).filter(isObj).map((it): Session['items'][number] => ({
       id: str(it.id) || uid(), kind: it.kind === 'objective' ? 'objective' : 'event', text: str(it.text),
       status: ITEM_STATUS.includes(it.status) ? it.status : 'planned',
-    })),
+    }))),
     prep: str(s.prep), notes: str(s.notes), summary: str(s.summary), highlights: str(s.highlights),
     linkedIds: strArr(s.linkedIds), createdAt: num(s.createdAt, now), updatedAt: num(s.updatedAt, now),
   };
@@ -120,7 +126,7 @@ function sanitizeMap(m: Record<string, any>, now: number): CampaignMap {
   return {
     id: str(m.id) || uid(), campaignId: str(m.campaignId), name: str(m.name, 'Mapa'), description: str(m.description),
     locationId: typeof m.locationId === 'string' ? m.locationId : null, image: safeImage(m.image),
-    imageW: Math.max(0, num(m.imageW, 0)), imageH: Math.max(0, num(m.imageH, 0)), scale, links, pins,
+    imageW: Math.max(0, num(m.imageW, 0)), imageH: Math.max(0, num(m.imageH, 0)), scale, links: uniqueIds(links), pins: uniqueIds(pins),
     createdAt: num(m.createdAt, now), updatedAt: num(m.updatedAt, now),
   };
 }
@@ -300,7 +306,8 @@ async function importCampaignRaw(data: CampaignExport, nameSuffix: string): Prom
   return campaignId;
 }
 
-const MAX_IMPORT_BYTES = 150 * 1024 * 1024;
+/** Perto do maior texto que o navegador aceita: tudo o que o app consegue exportar, consegue importar de volta. */
+const MAX_IMPORT_CHARS = 500 * 1024 * 1024;
 
 /** O que entrou, o que foi ajustado e o que ficou de fora. */
 export interface ImportReport { campaigns: number; entities: number; relationships: number; sessions: number; redrawn: number; notes: ImportNote[] }
@@ -308,7 +315,7 @@ export interface ImportReport { campaigns: number; entities: number; relationshi
 /** Aceita um arquivo de campanha ou um backup completo (lista). Retorna os ids criados, em quantas
  *  campanhas o mapa mental foi montado na hora e o relatório do que foi ajustado ou ficou de fora. */
 export async function importFile(text: string): Promise<{ ids: Id[]; redrawn: number; report: ImportReport }> {
-  if (text.length > MAX_IMPORT_BYTES) throw new Error('Arquivo grande demais (limite de 150 MB).');
+  if (text.length > MAX_IMPORT_CHARS) throw new Error('Arquivo grande demais (limite de 500 MB).');
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch { parsed = parseLoose(text); }
   const list = Array.isArray(parsed) ? parsed : [parsed];
@@ -404,8 +411,15 @@ async function restoreBackupRaw(backupId: Id) {
   return importCampaign(JSON.parse(b.data), ` (restaurada ${when})`);
 }
 
-export function downloadJSON(data: unknown, filename: string) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+/** `compact`: sem quebras de linha, para o backup de tudo ocupar menos. */
+export function downloadJSON(data: unknown, filename: string, compact = false) {
+  let text: string;
+  try { text = JSON.stringify(data, null, compact ? undefined : 2); }
+  catch (err) {
+    if (err instanceof RangeError) throw new Error(compact ? 'As campanhas juntas passam do tamanho máximo de um arquivo. Exporte uma de cada vez.' : 'Esta campanha passa do tamanho máximo de um arquivo. Remova imagens grandes e tente de novo.');
+    throw err;
+  }
+  const blob = new Blob([text], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = filename;
@@ -428,6 +442,6 @@ export async function downloadCampaign(id: Id, filename: string) {
 }
 export async function downloadAll() {
   const all = await exportAll();
-  downloadJSON(all, `grimorio-backup-${localDay()}.json`);
+  downloadJSON(all, `grimorio-backup-${localDay()}.json`, true);
   markExported(all.map((c) => c.campaign.id));
 }

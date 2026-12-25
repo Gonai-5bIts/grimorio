@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { CampaignProvider, useCampaign } from './lib/campaign';
 import { useRoute } from './lib/router';
 import { useUI } from './lib/store';
@@ -10,6 +10,7 @@ import { Drawer } from './components/EntitySheet';
 import { ConfirmDialog, Toasts } from './components/Overlays';
 import { ImportReportDialog } from './components/ImportReport';
 import { Loading } from './components/motion';
+import { Boundary, lazyPage } from './components/Boundary';
 import { CampaignsPage } from './pages/Campaigns';
 import { Overview } from './pages/Overview';
 import { EntityLibrary } from './pages/EntityLibrary';
@@ -20,8 +21,8 @@ import { TimelinePage } from './pages/Timeline';
 import { TableModePage } from './pages/TableMode';
 
 // o mapa (React Flow) é a parte mais pesada: só baixa quando for aberto
-const MindMap = lazy(() => import('./pages/MindMap').then((m) => ({ default: m.MindMap })));
-const MapsPage = lazy(() => import('./pages/Maps').then((m) => ({ default: m.MapsPage })));
+const MindMap = lazyPage(() => import('./pages/MindMap').then((m) => ({ default: m.MindMap })));
+const MapsPage = lazyPage(() => import('./pages/Maps').then((m) => ({ default: m.MapsPage })));
 
 export default function App() {
   const route = useRoute();
@@ -31,8 +32,17 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !useUI.getState().confirmReq && useUI.getState().drawer.length) useUI.getState().closeDrawer();
     };
+    // arquivo solto fora de uma área que o aceite: o navegador sairia do app para abri-lo
+    const onDrag = (e: DragEvent) => {
+      if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault(); e.dataTransfer.dropEffect = 'none';
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('dragover', onDrag); window.addEventListener('drop', onDrag);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('dragover', onDrag); window.removeEventListener('drop', onDrag);
+    };
   }, []);
   return (
     <>
@@ -40,7 +50,7 @@ export default function App() {
         ? (
           <CampaignProvider id={route.campaignId} notFound={<NotFound />}>
             <AutoBackup />
-            <Shell><Page /></Shell>
+            <Shell><Boundary key={route.section}><Page /></Boundary></Shell>
             <Drawer />
           </CampaignProvider>
         )

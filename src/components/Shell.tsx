@@ -10,7 +10,7 @@ import { useCampaign } from '../lib/campaign';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
 import { href, go, useRoute } from '../lib/router';
 import { useUI } from '../lib/store';
-import { save } from '../lib/save';
+import { save, settled } from '../lib/save';
 import { ProgressBtn, useSlide } from './motion';
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -97,7 +97,13 @@ function Topbar() {
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); input.current?.focus(); input.current?.select(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        const ui = useUI.getState();
+        if (ui.confirmReq || ui.importReport) return;
+        ui.closeDrawer(); // a busca fica atrás do véu da ficha
+        setTimeout(() => { input.current?.focus(); input.current?.select(); }, 0);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -134,7 +140,9 @@ function UndoRedo() {
   const toast = useUI((s) => s.toast);
   const h = useHistory(campaign.id);
   const run = async (which: 'undo' | 'redo') => {
+    await settled(); // o que ainda estava sendo digitado entra antes, senão voltaria sozinho depois
     const label = await save(() => (which === 'undo' ? undo : redo)(campaign.id));
+    useUI.getState().markRestored();
     if (label) toast(`${which === 'undo' ? 'Desfeito' : 'Refeito'}: ${label}.`, 'info');
   };
   useEffect(() => {

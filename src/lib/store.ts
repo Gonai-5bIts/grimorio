@@ -15,6 +15,9 @@ interface UI {
   closeDrawer: () => void;
   saveState: SaveState;
   setSaveState: (s: SaveState) => void;
+  /** sobe a cada desfazer/refazer: os campos de texto voltam a mostrar o que está gravado */
+  restored: number;
+  markRestored: () => void;
   toasts: Toast[];
   toast: (text: string, tone?: Toast['tone'], action?: Toast['action']) => void;
   dismissToast: (id: number) => void;
@@ -41,6 +44,8 @@ export const useUI = create<UI>((set, get) => ({
   closeDrawer: () => set({ drawer: [] }),
   saveState: 'idle',
   setSaveState: (saveState) => set({ saveState }),
+  restored: 0,
+  markRestored: () => set((s) => ({ restored: s.restored + 1 })),
   toasts: [],
   toast: (text, tone = 'ok', action) => {
     const id = ++toastSeq;

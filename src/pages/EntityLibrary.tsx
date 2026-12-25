@@ -8,6 +8,7 @@ import { useUI } from '../lib/store';
 import { save } from '../lib/save';
 import { createEntity } from '../db/repo';
 import { norm, normed } from '../lib/search';
+import { treeOf, type Branch } from '../lib/tree';
 import { Avatar, Btn, Empty, KindIcon, relTime } from '../components/ui';
 
 type View = 'cards' | 'list' | 'tree';
@@ -19,14 +20,17 @@ export function EntityLibrary({ kind }: { kind: EntityKind }) {
   const [view, setViewRaw] = useState<View>(() => (localStorage.getItem(`grimorio:view:${kind}`) as View) || 'cards');
   const setView = (v: View) => { setViewRaw(v); localStorage.setItem(`grimorio:view:${kind}`, v); };
   const [q, setQ] = useState('');
-  const [cat, setCat] = useState('');
-  const [tag, setTag] = useState('');
+  const [pickedCat, setCat] = useState('');
+  const [pickedTag, setTag] = useState('');
   const [fav, setFav] = useState(false);
   const [sort, setSort] = useState<'recent' | 'name'>('recent');
 
   const all = d.entities.filter((e) => e.kind === kind);
   const cats = [...new Set(all.map((e) => e.category).filter(Boolean))].sort();
   const tags = [...new Set(all.flatMap((e) => e.tags))].sort();
+  // a categoria ou etiqueta escolhida pode ter deixado de existir
+  const cat = cats.includes(pickedCat) ? pickedCat : '';
+  const tag = tags.includes(pickedTag) ? pickedTag : '';
   const dq = useDeferredValue(q); // digitar continua fluido mesmo com milhares de itens
   const items = useMemo(() => {
     const nq = norm(dq);
@@ -151,21 +155,20 @@ function useIncremental<T>(items: T[], resetKey: string) {
 }
 
 function Tree({ items, onOpen }: { items: Entity[]; onOpen: (id: string, replace?: boolean) => void }) {
-  const ids = new Set(items.map((i) => i.id));
-  const roots = items.filter((i) => !i.parentId || !ids.has(i.parentId));
-  const kids = (id: string) => items.filter((i) => i.parentId === id);
-  const Node = ({ e, depth }: { e: Entity; depth: number }) => {
-    const ch = kids(e.id);
-    return (
-      <li>
-        <button type="button" className="tree-row" style={{ paddingLeft: 12 + depth * 22 }} onClick={() => onOpen(e.id, true)}>
-          {ch.length ? <ChevronRight size={14} className="tree-caret" /> : <span className="tree-dot" />}
-          <Avatar e={e} size={24} /><strong>{e.name}</strong><span className="muted small">{e.category}</span>
-          {ch.length > 0 && <span className="count">{ch.length}</span>}
-        </button>
-        {ch.length > 0 && <ul>{ch.map((c) => <Node key={c.id} e={c} depth={depth + 1} />)}</ul>}
-      </li>
-    );
-  };
-  return <ul className="tree">{roots.map((r) => <Node key={r.id} e={r} depth={0} />)}</ul>;
+  const roots = useMemo(() => treeOf(items), [items]);
+  return <ul className="tree">{roots.map((b) => <TreeNode key={b.item.id} b={b} depth={0} onOpen={onOpen} />)}</ul>;
+}
+
+function TreeNode({ b, depth, onOpen }: { b: Branch<Entity>; depth: number; onOpen: (id: string, replace?: boolean) => void }) {
+  const e = b.item;
+  return (
+    <li>
+      <button type="button" className="tree-row" style={{ paddingLeft: 12 + depth * 22 }} onClick={() => onOpen(e.id, true)}>
+        {b.kids.length ? <ChevronRight size={14} className="tree-caret" /> : <span className="tree-dot" />}
+        <Avatar e={e} size={24} /><strong>{e.name}</strong><span className="muted small">{e.category}</span>
+        {b.kids.length > 0 && <span className="count">{b.kids.length}</span>}
+      </button>
+      {b.kids.length > 0 && <ul>{b.kids.map((k) => <TreeNode key={k.item.id} b={k} depth={depth + 1} onOpen={onOpen} />)}</ul>}
+    </li>
+  );
 }

@@ -4,13 +4,13 @@ import { importFile, type ImportReport } from '../db/io';
 import type { ImportNote } from '../db/repair';
 import { go } from '../lib/router';
 import { errorMessage } from '../lib/save';
+import { plural } from '../lib/format';
 import { useUI } from '../lib/store';
 import { ProgressBtn } from './motion';
 import { trapTab } from './Overlays';
 import { Btn } from './ui';
 
-const n = (q: number, one: string, many: string) => `${q} ${q === 1 ? one : many}`;
-const totals = (r: ImportReport) => `${n(r.entities, 'elemento', 'elementos')}, ${n(r.relationships, 'ligação', 'ligações')} e ${n(r.sessions, 'sessão', 'sessões')}`;
+const totals = (r: ImportReport) => `${plural(r.entities, 'elemento', 'elementos')}, ${plural(r.relationships, 'ligação', 'ligações')} e ${plural(r.sessions, 'sessão', 'sessões')}`;
 
 /** Escolhe o arquivo, importa e abre a campanha. Se algo foi ajustado ou ficou de fora, mostra o relatório. */
 export function ImportBtn({ children }: { children: ReactNode }) {

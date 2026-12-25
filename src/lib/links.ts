@@ -7,6 +7,11 @@ import { norm } from './search';
 
 export const secretsOf = (e: Entity): SecretItem[] => e.secrets ?? [];
 
+/** Colchetes no nome fechariam o link antes da hora: dentro de [[ ]] eles viram parênteses. */
+export const linkName = (name: string) => name.replace(/\[/g, '(').replace(/\]/g, ')');
+/** Forma usada para comparar o nome de um elemento com o texto de um link. */
+export const linkKey = (name: string) => norm(linkName(name).trim());
+
 const LINK = /\[\[([^\]\n]+)\]\]/g;
 
 export function linkNames(text: string): string[] {
@@ -33,7 +38,7 @@ export interface Mentions { entities: Entity[]; sessions: Session[] }
 /** "Citado em": para cada elemento, quem tem um [[link]] para ele. Uma passada por mudança nos dados. */
 export function buildMentions(entities: Entity[], sessions: Session[]): Map<Id, Mentions> {
   const byName = new Map<string, Id>();
-  for (const e of entities) { const n = norm(e.name.trim()); if (!byName.has(n)) byName.set(n, e.id); }
+  for (const e of entities) { const n = linkKey(e.name); if (!byName.has(n)) byName.set(n, e.id); }
   const out = new Map<Id, Mentions>();
   const get = (id: Id) => { let m = out.get(id); if (!m) out.set(id, m = { entities: [], sessions: [] }); return m; };
   const targets = (texts: string[]) => {
@@ -49,8 +54,8 @@ export function buildMentions(entities: Entity[], sessions: Session[]): Map<Id, 
 /** Troca [[antigo]] por [[novo]] (casando sem acento/maiúsculas).  */
 export function renameInText(text: string, oldName: string, newName: string): string {
   if (!text || !text.includes('[[')) return text;
-  const target = norm(oldName.trim());
-  return text.replace(LINK, (whole, inner: string) => (norm(inner.trim()) === target ? `[[${newName}]]` : whole));
+  const target = linkKey(oldName);
+  return text.replace(LINK, (whole, inner: string) => (norm(inner.trim()) === target ? `[[${linkName(newName)}]]` : whole));
 }
 
 /** Nome digitado depois de "[[" ainda sem "]]", antes do cursor. */

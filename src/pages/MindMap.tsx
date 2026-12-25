@@ -15,6 +15,7 @@ import { useCampaign } from '../lib/campaign';
 import { KINDS, KIND_ORDER, likelyRelation } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { save } from '../lib/save';
+import { relinked } from '../lib/format';
 import {
   createEntity, createRelationship, deleteEntity, deleteRelationship, renameLinks, setPosition, setPositions, updateEntity, updateRelationship,
 } from '../db/repo';
@@ -216,8 +217,7 @@ function MapInner() {
         confirmLabel: 'Excluir', danger: true,
       });
       if (!ok) return false;
-      await createBackup(d.campaign.id, 'Antes de excluir pelo mapa');
-      await save(async () => { for (const n of ns) await deleteEntity(n.id); });
+      await save(async () => { await createBackup(d.campaign.id, 'Antes de excluir pelo mapa'); for (const n of ns) await deleteEntity(n.id); });
     }
     if (rels.length) await save(async () => { for (const e of rels) await deleteRelationship(e.id); });
     setSelEdge(null);
@@ -406,7 +406,7 @@ const EntityNode = memo(function EntityNode({ data, selected }: NodeProps<ENode>
     if (!nw || nw === old) return;
     // mesmo cuidado da ficha: os [[links]] acompanham o nome
     const n = await save(async () => { await updateEntity(e.id, { name: nw }); return renameLinks(e.id, old, nw); });
-    if (n) toast(`${n} texto(s) que citavam "${old}" atualizados.`, 'info');
+    if (n) toast(relinked(n, old), 'info');
     else if (n === null) toast(`Já existe outro "${nw}". Textos que citam "${old}" não foram alterados.`, 'info');
   };
   return (

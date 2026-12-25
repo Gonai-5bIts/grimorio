@@ -31,7 +31,7 @@ export function SettingsPage() {
       <section className="panel">
         <h2>Dados da campanha</h2>
         <div className="grid2">
-          <AutoText label="Nome" value={campaign.name} saveKey="c:name" onCommit={(name) => up({ name: name.trim() || 'Sem nome' })} />
+          <AutoText label="Nome" value={campaign.name} saveKey="c:name" fallback="Sem nome" onCommit={(name) => up({ name: name.trim() || 'Sem nome' })} />
           <AutoText label="Sistema" value={campaign.system} saveKey="c:system" onCommit={(system) => up({ system })} placeholder="Opcional" />
           <AutoText label="Premissa" multiline className="span2" value={campaign.description} saveKey="c:desc" onCommit={(description) => up({ description })} />
         </div>
@@ -50,7 +50,7 @@ export function SettingsPage() {
               <AutoText value={t.label} saveKey={`rt:${t.id}`} className="grow" onCommit={(label) => up((c) => ({ relationTypes: c.relationTypes.map((x) => (x.id === t.id ? { ...x, label } : x)) }))} />
               <span className="muted small">{usage(t.id)} em uso</span>
               <HoldBtn size="sm" variant="ghost" icon={<X size={14} />} aria-label={`Remover tipo ${t.label} (segure)`} title="Remover tipo"
-                hint={usage(t.id) ? `Segure para remover "${t.label}". As ${usage(t.id)} conexões que o usam continuam, com o texto "${t.label}" como rótulo livre.` : `Segure para remover "${t.label}".`}
+                hint={usage(t.id) ? `Segure para remover "${t.label}". ${usage(t.id) === 1 ? 'A conexão que o usa continua' : `As ${usage(t.id)} conexões que o usam continuam`}, com o texto "${t.label}" como rótulo livre.` : `Segure para remover "${t.label}".`}
                 onConfirm={async () => {
                   await save(async () => {
                     await db.transaction('rw', [db.relationships, db.campaigns], async () => {
@@ -79,7 +79,7 @@ export function SettingsPage() {
       <section className="panel">
         <div className="block-head">
           <h2>Backups automáticos</h2>
-          <ProgressBtn size="sm" icon={<Save size={14} />} doneLabel="Criado" run={() => save(() => createBackup(campaign.id, 'Manual'))}>Criar agora</ProgressBtn>
+          <ProgressBtn size="sm" icon={<Save size={14} />} doneLabel="Criado" run={() => createBackup(campaign.id, 'Manual')}>Criar agora</ProgressBtn>
         </div>
         <p className="muted small">Feitos a cada 10 minutos com a campanha aberta, ao sair dela e antes de cada exclusão (guarda os 10 últimos). Ficam neste navegador: para proteção real, exporte o JSON de vez em quando.</p>
         {backups?.length ? (

@@ -20,3 +20,18 @@ export function showDay(day: string, opts: Intl.DateTimeFormatOptions): string {
   const d = new Date(`${day}T12:00`);
   return Number.isNaN(d.getTime()) ? 'sem data' : d.toLocaleDateString('pt-BR', opts);
 }
+
+/** "1 item", "3 itens". */
+export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Aviso de que os [[links]] acompanharam um nome trocado. */
+export const relinked = (n: number, old: string) => `${plural(n, 'texto que citava', 'textos que citavam')} "${old}" ${n === 1 ? 'foi atualizado' : 'foram atualizados'}.`;
+
+/** Transforma a dica de "segurar para confirmar" na pergunta de uma caixa de confirmação. */
+export function holdQuestion(hint: string): { title: string; message: string; verb: string } {
+  const t = hint.replace(/^Segure (o botão )?para /, '');
+  const m = /^((?:"[^"]*"|[^."])+)\.?\s*([\s\S]*)$/.exec(t);
+  const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+  const title = cap((m?.[1] ?? t).trim());
+  return { title: `${title}?`, message: m?.[2] || 'Confirme para continuar.', verb: title.split(' ')[0] };
+}

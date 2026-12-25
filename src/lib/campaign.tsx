@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/db';
 import type { Campaign, Entity, Id, Relationship, RelationType, Session } from '../db/types';
 import { KINDS } from './kinds';
-import { buildMentions, type Mentions } from './links';
+import { buildMentions, linkName, type Mentions } from './links';
 import { normed, norm } from './search';
 
 export interface CampaignData {
@@ -69,7 +69,7 @@ export function useLinkSuggest() {
       const name = normed(e).name;
       if (name.startsWith(n)) starts.push(e.name); else if (n && name.includes(n)) has.push(e.name);
     }
-    return [...new Set([...starts.sort((a, b) => a.length - b.length), ...has])];
+    return [...new Set([...starts.sort((a, b) => a.length - b.length), ...has].map(linkName))];
   }, [entities]);
 }
 
@@ -78,7 +78,7 @@ export function useResolve() {
   const { entities } = useCampaign();
   return useMemo(() => {
     const m = new Map<string, Entity>();
-    for (const e of entities) { const n = normed(e).name.trim(); if (!m.has(n)) m.set(n, e); }
+    for (const e of entities) { const n = linkName(normed(e).name).trim(); if (!m.has(n)) m.set(n, e); }
     return (name: string) => m.get(norm(name.trim()));
   }, [entities]);
 }

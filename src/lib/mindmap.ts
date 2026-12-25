@@ -1,7 +1,6 @@
 import type { Entity, Id, MindTree, MindTreeNode, Relationship } from '../db/types';
 import { KINDS } from './kinds';
-import { entityTexts, linkNames, secretsOf } from './links';
-import { norm } from './search';
+import { entityTexts, linkKey, linkNames, secretsOf } from './links';
 
 // O mapa mental como árvore (tema central › ramos › sub-ramos) e o cálculo das posições a partir dela.
 
@@ -20,7 +19,7 @@ export function linksOf(entities: Entity[], relationships: Relationship[], typeL
   const add = (a: Id, b: Id | null | undefined, label: string, line: boolean) => { if (b && a !== b && ids.has(a) && ids.has(b)) out.push({ a, b, label, line }); };
   for (const r of relationships) add(r.sourceId, r.targetId, r.label || typeLabel(r.typeId) || 'relacionado a', true);
   const byName = new Map<string, Id>();
-  for (const e of entities) { const n = norm(e.name.trim()); if (!byName.has(n)) byName.set(n, e.id); }
+  for (const e of entities) { const n = linkKey(e.name); if (!byName.has(n)) byName.set(n, e.id); }
   for (const e of entities) {
     add(e.id, e.parentId, 'fica em', true);
     for (const f of KINDS[e.kind].fields) if (f.ref) add(e.id, e.fields[f.key], f.label.toLowerCase(), true);

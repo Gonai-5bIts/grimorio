@@ -26,14 +26,15 @@ export interface Normed {
 const cache = new Map<string, Normed>();
 
 export function normed(e: Entity): Normed {
-  const c = cache.get(e.id);
-  if (c && c.u === e.updatedAt) return c;
   const raws = [
     e.summary, e.content, e.secret,
     ...Object.entries(e.fields).filter(([k]) => !KINDS[e.kind].fields.find((f) => f.key === k)?.ref).map(([, v]) => v),
     ...e.customFields.map((f) => `${f.label}: ${f.value}`),
     ...(e.secrets ?? []).map((x) => x.text),
   ].filter(Boolean);
+  // confere também os textos: renomear um elemento muda os [[links]] dos outros sem contar como edição deles
+  const c = cache.get(e.id);
+  if (c && c.u === e.updatedAt && c.bodies.length === raws.length && raws.every((r, i) => r === c.bodies[i].raw)) return c;
   const n: Normed = {
     u: e.updatedAt,
     name: norm(e.name),

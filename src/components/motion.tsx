@@ -2,19 +2,22 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { Bot, Check, Star } from 'lucide-react';
 import { useUI } from '../lib/store';
 import { errorMessage } from '../lib/save';
+import { holdQuestion } from '../lib/format';
 import { aiGuideText } from '../lib/ai-guide';
 import { Btn } from './ui';
 
 type BtnBase = Omit<React.ComponentProps<typeof Btn>, 'onClick'>;
 
 /** Segurar para confirmar: ações destrutivas sem caixa de diálogo.
- *  Um toque rápido só explica o que vai acontecer. Funciona com Enter/Espaço segurados. */
+ *  Um toque rápido só explica o que vai acontecer. Funciona com Enter/Espaço segurados.
+ *  Leitor de tela e controle por voz não seguram: para eles, abre a caixa de confirmação. */
 export function HoldBtn({ onConfirm, hint, ms = 900, className = '', style, ...rest }: BtnBase & {
   onConfirm: () => unknown; hint: string; ms?: number;
 }) {
-  const toast = useUI((s) => s.toast);
+  const { toast, confirm } = useUI.getState(); // ações da loja: não mudam
   const [state, setState] = useState<'idle' | 'holding' | 'done'>('idle');
   const t0 = useRef(0);
+  const touched = useRef(0); // último toque, clique ou tecla de verdade
   const timer = useRef<number>(0);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; clearTimeout(timer.current); }; }, []);
@@ -30,14 +33,22 @@ export function HoldBtn({ onConfirm, hint, ms = 900, className = '', style, ...r
     if (state !== 'idle') return;
     t0.current = Date.now();
     setState('holding');
-    timer.current = window.setTimeout(async () => {
-      setState('done');
-      navigator.vibrate?.(18);
-      try { await onConfirm(); } catch (err) { toast(errorMessage(err, 'Não deu certo.'), 'error'); }
-      setTimeout(() => alive.current && setState('idle'), 450);
-    }, ms);
+    timer.current = window.setTimeout(fire, ms);
+  };
+  const fire = async () => {
+    setState('done');
+    navigator.vibrate?.(18);
+    try { await onConfirm(); } catch (err) { toast(errorMessage(err, 'Não deu certo.'), 'error'); }
+    setTimeout(() => alive.current && setState('idle'), 450);
+  };
+  const ask = async () => {
+    if (state !== 'idle') return;
+    if (document.fullscreenElement) await document.exitFullscreen().catch(() => {}); // a caixa ficaria atrás da tela cheia
+    const q = holdQuestion(hint);
+    if (await confirm({ title: q.title, message: q.message, confirmLabel: q.verb, danger: true })) await fire();
   };
   const stop = (tap: boolean) => {
+    touched.current = Date.now();
     if (state !== 'holding') return;
     clearTimeout(timer.current);
     setState('idle');
@@ -50,7 +61,8 @@ export function HoldBtn({ onConfirm, hint, ms = 900, className = '', style, ...r
       onPointerDown={(e) => { if (e.button === 0) start(); }}
       onPointerUp={() => stop(true)} onPointerLeave={() => stop(false)} onPointerCancel={() => stop(false)} onBlur={() => stop(false)}
       onContextMenu={(e) => e.preventDefault()}
-      onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); start(); } }}
+      onClick={(e) => { if (e.detail === 0 && Date.now() - touched.current > 700) void ask(); }}
+      onKeyDown={(e) => { touched.current = Date.now(); if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); start(); } }}
       onKeyUp={(e) => { if (e.key === 'Enter' || e.key === ' ') stop(true); }}
     />
   );
@@ -76,7 +88,7 @@ export function ProgressBtn({ run, onDone, doneLabel = 'Pronto', children, icon,
       setTimeout(() => { setState('idle'); setW(undefined); onDone?.(); }, 1300);
     } catch (err) {
       setState('idle'); setW(undefined);
-      toast(err instanceof Error ? err.message : 'Não deu certo.', 'error');
+      toast(errorMessage(err, 'Não deu certo.'), 'error');
     }
   };
   return (

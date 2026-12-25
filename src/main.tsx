@@ -7,6 +7,7 @@ import '@fontsource/ibm-plex-sans/600.css';
 import '@xyflow/react/dist/base.css';
 import './styles.css';
 import App from './App';
+import { Boundary } from './components/Boundary';
 import { requestPersistence } from './db/db';
 import { installHistory } from './lib/history';
 import { useUI } from './lib/store';
@@ -27,6 +28,6 @@ if (import.meta.env.PROD && import.meta.env.MODE !== 'arquivo' && 'serviceWorker
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <Boundary><App /></Boundary>
   </StrictMode>,
 );

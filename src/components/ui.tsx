@@ -5,6 +5,8 @@ import { X, ImagePlus, Trash2 } from 'lucide-react';
 import type { Entity, EntityKind } from '../db/types';
 import { KINDS } from '../lib/kinds';
 import { debounced } from '../lib/save';
+import { shrinkImage } from '../lib/image';
+import { useUI } from '../lib/store';
 import { pendingLink } from '../lib/links';
 
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -60,19 +62,21 @@ export function Avatar({ e, size = 40 }: { e: Pick<Entity, 'kind' | 'image' | 'n
 }
 
 /** Campo de texto com salvamento automático (debounce + ao sair do campo).
- *  Com `suggest`, digitar "[[" abre a lista de elementos para criar um link. */
+ *  Com `suggest`, digitar "[[" abre a lista de elementos para criar um link.
+ *  Com `fallback`, sair do campo vazio põe esse texto (nome obrigatório). */
 export function AutoText({
-  value, onCommit, saveKey, multiline, label, placeholder, className = '', rows = 3, autoFocus, inputClass = '', suggest, ariaLabel, list,
+  value, onCommit, saveKey, multiline, label, placeholder, className = '', rows = 3, autoFocus, inputClass = '', suggest, ariaLabel, list, fallback, type,
 }: {
   value: string; onCommit: (v: string) => void; saveKey: string; multiline?: boolean; label?: string;
   placeholder?: string; className?: string; rows?: number; autoFocus?: boolean; inputClass?: string;
-  suggest?: (q: string) => string[]; ariaLabel?: string; list?: string;
+  suggest?: (q: string) => string[]; ariaLabel?: string; list?: string; fallback?: string; type?: 'date';
 }) {
   const [v, setV] = useState(value);
   const focused = useRef(false);
   const latest = useRef(value);
   const id = useId();
-  useEffect(() => { if (!focused.current) setV(value); latest.current = value; }, [value]);
+  const restored = useUI((s) => s.restored);
+  useEffect(() => { if (!focused.current) setV(value); latest.current = value; }, [value, restored]);
   const [sug, setSug] = useState<{ start: number; end: number; items: string[]; active: number } | null>(null);
   const caretAfter = useRef<number | null>(null);
   const el = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
@@ -102,7 +106,10 @@ export function AutoText({
       focused.current = true;
       if (autoFocus) ev.target.select(); // nome provisório: digitar já substitui
     },
-    onBlur: () => { focused.current = false; setSug(null); },
+    onBlur: () => {
+      focused.current = false; setSug(null);
+      if (fallback && !v.trim()) { setV(fallback); commitLater(fallback); }
+    },
     onChange: (ev: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => change(ev.target.value, ev.target.selectionStart ?? ev.target.value.length),
     onKeyDown: (ev: React.KeyboardEvent) => {
       if (!sug) return;
@@ -116,14 +123,14 @@ export function AutoText({
   };
   const ta = el;
   useEffect(() => { // altura automática
-    const el = ta.current; if (!el) return;
+    const el = ta.current; if (!el || type) return;
     el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight + 2, 640)}px`;
-  }, [v, multiline]);
+  }, [v, multiline, type]);
   return (
     <div className={`field ${className}`}>
       {label && <label htmlFor={id}>{label}</label>}
       <div className="autotext-wrap">
-        {multiline ? <textarea ref={el} rows={rows} {...common} /> : <input ref={el} list={list} {...common} />}
+        {multiline ? <textarea ref={el} rows={rows} {...common} /> : <input ref={el} type={type} list={list} {...common} />}
         {sug && (
           <ul className="link-suggest" id={listId} role="listbox" aria-label="Elementos para citar">
             {sug.items.map((n, i) => (
@@ -181,21 +188,7 @@ export function TagInput({ tags, onChange, suggestions }: { tags: string[]; onCh
   );
 }
 
-/** Reduz a imagem para no máx. 640px: mantém o banco leve. */
-async function shrink(file: File, max = 640): Promise<string> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((res, rej) => {
-      const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Imagem inválida.')); i.src = url;
-    });
-    const scale = Math.min(1, max / Math.max(img.width, img.height));
-    const c = document.createElement('canvas');
-    c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL('image/webp', 0.85);
-  } finally { URL.revokeObjectURL(url); }
-}
-
+/** Foto do elemento, reduzida para no máx. 640 px: mantém o banco leve. */
 export function ImagePicker({ e, onChange, onError }: { e: Entity; onChange: (v: string) => void; onError: (m: string) => void }) {
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -209,7 +202,7 @@ export function ImagePicker({ e, onChange, onError }: { e: Entity; onChange: (v:
         onChange={async (ev) => {
           const f = ev.target.files?.[0]; ev.target.value = '';
           if (!f) return;
-          try { onChange(await shrink(f)); } catch (err) { onError(err instanceof Error ? err.message : 'Falha ao ler imagem.'); }
+          try { onChange((await shrinkImage(f, 640)).data); } catch (err) { onError(err instanceof Error ? err.message : 'Falha ao ler imagem.'); }
         }}
       />
     </div>

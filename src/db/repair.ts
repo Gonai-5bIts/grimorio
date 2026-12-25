@@ -1,5 +1,6 @@
 import { KINDS, KIND_ORDER } from '../lib/kinds';
 import { norm } from '../lib/search';
+import { plural } from '../lib/format';
 import { uid } from './repo';
 import { EXPORT_FORMAT, EXPORT_VERSION, type EntityKind } from './types';
 
@@ -93,7 +94,7 @@ export function repairFile(input: unknown): { data: unknown; notes: ImportNote[]
     const kind = ROOT_KEYS.has(k) ? null : kindOf(k);
     if (!kind || !Array.isArray(d[k])) continue;
     d.entities = [...(Array.isArray(d.entities) ? d.entities : []), ...d[k].map((e: unknown) => (isObj(e) ? { ...e, kind: kindOf(e.kind) ?? kind } : e))];
-    note('fixed', `A lista "${k}" entrou como elementos`, `${d[k].length} item(ns)`);
+    note('fixed', `A lista "${k}" entrou como elementos`, plural(d[k].length, 'item', 'itens'));
     delete d[k];
   }
   if (!Array.isArray(d.entities)) return { data: input, notes: [] }; // sem elementos não há o que importar

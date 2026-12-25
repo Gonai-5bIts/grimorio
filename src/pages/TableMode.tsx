@@ -4,7 +4,7 @@ import type { ItemStatus, Session } from '../db/types';
 import { pickSession, useCampaign, useResolve } from '../lib/campaign';
 import { KINDS } from '../lib/kinds';
 import { useUI } from '../lib/store';
-import { save } from '../lib/save';
+import { save, saved } from '../lib/save';
 import { createSession, uid, updateSession, type Patch } from '../db/repo';
 import { go, useRoute } from '../lib/router';
 import { Markdown } from '../lib/markdown';
@@ -44,7 +44,7 @@ export function TableModePage() {
 function Table({ s }: { s: Session }) {
   const d = useCampaign();
   const { openEntity, confirm, toast } = useUI();
-  const up = (patch: Patch<Session>) => save(() => updateSession(s.id, patch));
+  const up = (patch: Patch<Session>) => saved(() => updateSession(s.id, patch));
   const [log, setLog] = useState('');
   const [newItem, setNewItem] = useState('');
   const [q, setQ] = useState('');
@@ -72,7 +72,7 @@ function Table({ s }: { s: Session }) {
   const finish = async () => {
     const ok = await confirm({ title: 'Encerrar a sessão?', message: 'Ela fica marcada como jogada. Em seguida você escreve o resumo; dá para começar pelo registro ao vivo.', confirmLabel: 'Encerrar' });
     if (!ok) return;
-    await up({ status: 'done' });
+    if (!(await up({ status: 'done' }))) return;
     toast(`Sessão ${s.number} encerrada.`, 'ok');
     go(d.campaign.id, 'sessoes', s.id, { resumo: '1' });
   };

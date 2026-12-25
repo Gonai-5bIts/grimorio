@@ -10,11 +10,15 @@ function serviceWorker(): Plugin {
     name: 'grimorio-sw',
     apply: 'build',
     generateBundle(_opts, bundle) {
-      const extra = ['./', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+      const fixed = ['manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
       const built = Object.keys(bundle).filter((f) => !f.endsWith('.map') && f !== 'index.html');
-      const files = [...extra, ...built.map((f) => `./${f}`)];
-      const version = createHash('sha1').update(built.sort().join('|')).digest('hex').slice(0, 10);
-      const source = readFileSync('pwa/sw-template.js', 'utf8')
+      const files = ['./', ...fixed, ...built.map((f) => `./${f}`)];
+      const template = readFileSync('pwa/sw-template.js', 'utf8');
+      // os nomes em `built` já trazem hash; o resto entra pelo conteúdo, senão trocar só o ícone não chegaria a quem instalou
+      const hash = createHash('sha1').update(built.sort().join('|')).update(template).update(readFileSync('index.html'));
+      for (const f of fixed) hash.update(readFileSync(`public/${f}`));
+      const version = hash.digest('hex').slice(0, 10);
+      const source = template
         .replace('__VERSION__', version)
         .replace('__FILES__', JSON.stringify(files));
       this.emitFile({ type: 'asset', fileName: 'sw.js', source });

@@ -7,7 +7,9 @@ import { useCampaign, connectionsOf, ancestry, useLinkSuggest, useResolve, type 
 import { secretsOf } from '../lib/links';
 import { KINDS, likelyRelation } from '../lib/kinds';
 import { useUI } from '../lib/store';
-import { flushPending, save } from '../lib/save';
+import { flushPending, save, saved } from '../lib/save';
+import { relinked } from '../lib/format';
+import { trapTab } from './Overlays';
 import {
   createEntity, createRelationship, deleteEntity, deleteRelationship, renameLinks, updateEntity, uid, type Patch,
 } from '../db/repo';
@@ -40,11 +42,21 @@ export function Drawer() {
     const t = setTimeout(() => { if (ref.current && !ref.current.contains(document.activeElement)) ref.current.focus(); }, 0);
     return () => clearTimeout(t);
   }, [id]);
+  // o Tab circula dentro da ficha: o resto da tela está atrás do véu
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (ev: KeyboardEvent) => {
+      const ui = useUI.getState();
+      if (ev.key === 'Tab' && !ev.defaultPrevented && !ui.confirmReq && !ui.importReport && ref.current) trapTab(ev, ref.current);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
   if (!id) return null;
   return (
     <>
       <div className="drawer-scrim" onClick={closeDrawer} />
-      <aside ref={ref} className="drawer" aria-label="Ficha do elemento" key={id} tabIndex={-1}>
+      <aside ref={ref} className="drawer" role="dialog" aria-label="Ficha do elemento" key={id} tabIndex={-1}>
         {e ? <EntitySheet e={e} canBack={drawer.length > 1} onBack={drawerBack} onClose={closeDrawer} />
           : <div className="pad"><Btn icon={<X size={16} />} onClick={closeDrawer} aria-label="Fechar" /><p className="muted">Este elemento foi excluído.</p></div>}
       </aside>
@@ -85,7 +97,7 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
     baseName.current = nw;
     await nameSaved.current;
     const n = await save(() => renameLinks(e.id, old, nw));
-    if (n) toast(`${n} texto(s) que citavam "${old}" atualizados.`, 'info');
+    if (n) toast(relinked(n, old), 'info');
     if (n == null) {
       // nome de outro elemento (ou falha): os links seguem no nome antigo até haver um nome só deste
       if (baseName.current === nw) baseName.current = old;
@@ -103,7 +115,7 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
 
   const remove = async () => {
     await createBackup(e.campaignId, `Antes de excluir ${e.name}`);
-    await save(() => deleteEntity(e.id));
+    if (!(await saved(() => deleteEntity(e.id)))) return; // o erro já foi avisado
     onClose();
     toast(`"${e.name}" excluído. Recuperável em Configurações › Backups.`, 'info');
   };
@@ -141,7 +153,7 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
           {e.kind !== 'note' && <ImagePicker e={e} onChange={(image) => up({ image })} onError={(m) => toast(m, 'error')} />}
           <div className="grow">
             <AutoText value={e.name} saveKey={`${e.id}:name`} onCommit={commitName}
-              inputClass="title-input" placeholder="Nome" autoFocus={e.name.endsWith('sem nome')} />
+              inputClass="title-input" placeholder="Nome" fallback="Sem nome" autoFocus={e.name.endsWith('sem nome')} />
             <CategoryInput e={e} onCommit={(category) => up({ category })} />
           </div>
         </div>

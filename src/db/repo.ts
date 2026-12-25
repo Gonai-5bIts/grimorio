@@ -4,8 +4,7 @@ import type {
   Campaign, CampaignMap, Entity, EntityKind, Id, Relationship, Session,
 } from './types';
 import { DEFAULT_RELATION_TYPES, KINDS } from '../lib/kinds';
-import { renameInText, secretsOf } from '../lib/links';
-import { norm } from '../lib/search';
+import { linkKey, renameInText, secretsOf } from '../lib/links';
 import { localDay } from '../lib/format';
 
 export const uid = (): Id => crypto.randomUUID();
@@ -97,13 +96,13 @@ async function writeImage(e: Pick<Entity, 'id' | 'campaignId'>, data: string) {
  */
 export async function renameLinks(id: Id, oldName: string, newName: string): Promise<number | null> {
   const e = await db.entities.get(id);
-  if (!e || norm(oldName.trim()) === norm(newName.trim())) return 0;
+  if (!e || linkKey(oldName) === linkKey(newName)) return 0;
   let changed = 0;
   let taken = false;
   await db.transaction('rw', [db.entities, db.sessions, db.campaigns], async () => {
     const all = await db.entities.where('campaignId').equals(e.campaignId).toArray();
-    if (all.some((o) => o.id !== id && norm(o.name.trim()) === norm(oldName.trim()))) return;
-    if (all.some((o) => o.id !== id && norm(o.name.trim()) === norm(newName.trim()))) { taken = true; return; }
+    if (all.some((o) => o.id !== id && linkKey(o.name) === linkKey(oldName))) return;
+    if (all.some((o) => o.id !== id && linkKey(o.name) === linkKey(newName))) { taken = true; return; }
     const fix = (t: string) => renameInText(t, oldName, newName);
     for (const o of all) {
       const refs = new Set(KINDS[o.kind].fields.filter((f) => f.ref).map((f) => f.key));
@@ -258,11 +257,11 @@ export async function createMap(campaignId: Id, patch: Partial<CampaignMap> = {}
   return m;
 }
 
-export async function updateMap(id: Id, patch: Partial<CampaignMap>) {
-  const m = await db.maps.get(id);
-  if (!m) return;
-  const { image, ...rest } = patch;
+export async function updateMap(id: Id, patch: Patch<CampaignMap>) {
   await db.transaction('rw', [db.maps, db.mapImages, db.campaigns], async () => {
+    const m = await db.maps.get(id); // lido e gravado na mesma transação: rótulo e nota juntos não se atropelam
+    if (!m) return;
+    const { image, ...rest } = resolvePatch(patch, m);
     if (image !== undefined) {
       if (image) await db.mapImages.put({ id, campaignId: m.campaignId, data: image, updatedAt: now() });
       else await db.mapImages.delete(id);
