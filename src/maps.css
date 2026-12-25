@@ -39,15 +39,15 @@
 
 /* o que fazer agora: fora do desenho, sempre no mesmo lugar */
 .atlas-strip { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; min-height: 42px; padding: 5px 12px; border-bottom: 1px solid var(--line); background: var(--bg-2); font-size: .86rem; color: var(--text-2); }
-.atlas-strip p { margin: 0; flex: 1 1 200px; min-width: 0; text-wrap: pretty; }
+.atlas-strip p { margin: 0; flex: 1 1 140px; min-width: 0; text-wrap: pretty; }
 /* flutua sobre o topo do mapa: se empurrasse, o desenho pularia ao ligar e desligar a ferramenta */
 .atlas-strip > .style-row { position: absolute; z-index: 6; top: 100%; left: 0; right: 0; padding: 6px 10px; background: var(--bg-2); border-bottom: 1px solid var(--line); box-shadow: 0 8px 16px -10px rgb(0 0 0 / .5); animation: reveal-look .25s var(--ease); }
-.mode-pin .atlas-zoombar { top: 92px; }
+.atlas-strip:has(.style-row) + .atlas-stage .atlas-zoombar { top: 92px; }
 
 .menu { position: relative; }
 .menu-pop {
   position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; width: max-content; min-width: 200px; max-width: min(340px, calc(100vw - 24px)); padding: 12px; display: flex; flex-direction: column; gap: 14px;
-  background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: var(--shadow); transform-origin: 20px 0; animation: sprout .3s var(--spring-soft);
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: var(--shadow); max-height: min(70vh, 520px); overflow-y: auto; transform-origin: 20px 0; animation: sprout .3s var(--spring-soft);
 }
 .end-menu .menu-pop { left: auto; right: 0; padding: 6px; gap: 2px; transform-origin: calc(100% - 16px) 0; }
 .end-menu .menu-pop .btn { justify-content: flex-start; }
@@ -61,7 +61,7 @@
 }
 .atlas-stage:active { cursor: grabbing; }
 .atlas-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.atlas-stage.mode-pin, .atlas-stage.mode-measure, .atlas-stage.mode-scale { cursor: crosshair; }
+.atlas-stage.mode-pin, .atlas-stage.mode-measure, .atlas-stage.mode-scale, .atlas-stage.mode-party { cursor: crosshair; }
 .atlas-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .atlas-canvas.glide { transition: transform .3s var(--ease); }
 .atlas-canvas > img { display: block; width: 100%; height: 100%; pointer-events: none; box-shadow: 0 20px 60px -20px color-mix(in srgb, var(--shade) 80%, transparent); }
@@ -103,6 +103,38 @@
 .pin-badge.solo { color: var(--pc); }
 .pin-badge.solo b { text-shadow: 0 0 2px #17120c, 0 0 2px #17120c, 0 1px 3px #17120c, 0 0 1px #17120c; }
 .pin-halo { color: #17120c; }
+
+/* o que o grupo sabe: selo no canto, sempre com símbolo */
+.known-mark { position: absolute; top: -5px; right: -6px; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; color: #17120c; background: #ece4d6; border: 1.5px solid #17120c; animation: mark-in .4s var(--spring-soft); }
+.known-mark.is-foi { background: #8fc48a; }
+.known-mark.is-ouviu { background: #f0c96a; }
+@keyframes mark-in { from { transform: scale(0); } }
+.pin-mini { position: relative; display: inline-flex; flex: none; margin-right: 4px; }
+.known-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.known-btn { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 4px 6px; background: none; border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--text-2); font: inherit; font-size: .82rem; cursor: pointer; transition: background .15s, border-color .15s; }
+.known-btn svg { flex: none; transition: transform .3s var(--spring-soft); }
+.known-btn:hover { background: var(--surface-2); color: var(--text); }
+.known-btn:active svg { transform: scale(.7); }
+.known-btn[aria-pressed='true'] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); }
+.known-btn[aria-pressed='true'] svg { transform: scale(1.15); }
+
+/* o grupo: um só na campanha; ao mudar de lugar, anda até lá */
+.atlas-party { --inv: inherit; position: absolute; z-index: 2; background: none; border: 0; padding: 0; width: 44px; height: 44px; display: grid; place-items: center; cursor: pointer; touch-action: none;
+  transform: scale(var(--inv)) translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))); transform-origin: 0 0; transition: left .6s var(--ease), top .6s var(--ease); }
+.atlas-party.sel { z-index: 4; }
+.atlas-party:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 50%; }
+.party-face { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 50%; color: #17120c; background: #f3e6c4; border: 2px solid #17120c; box-shadow: 0 0 0 2.5px #f3e6c4, 0 3px 8px rgb(0 0 0 / .5); animation: atlas-drop .5s var(--ease); }
+.party-face.still { width: 26px; height: 26px; box-shadow: none; animation: none; }
+.atlas-party:hover .party-face, .atlas-party.sel .party-face { box-shadow: 0 0 0 2.5px var(--accent), 0 3px 8px rgb(0 0 0 / .5); }
+.atlas-here { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; font-size: .84rem; color: var(--text-2); }
+
+/* ainda fora deste mapa */
+.off-map { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; animation: reveal-look .25s var(--ease); }
+.off-list { max-height: 280px; overflow-y: auto; }
+.atlas-pin-list li.is-off .pin-mini, .atlas-pin-list li.is-off .truncate { opacity: .5; }
+/* aqui nada marcado quer dizer "tudo", então o desligado não pode parecer apagado */
+.chip-btn.pick[aria-pressed='false'] { opacity: 1; background: none; }
+.chip-btn.pick[aria-pressed='true'] { box-shadow: inset 0 0 0 1.5px var(--k); }
 
 /* régua */
 .atlas-ruler { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
@@ -242,9 +274,11 @@
   .atlas-tools { order: 3; border-bottom: 0; border-top: 1px solid var(--line); gap: 0; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); }
   .atlas-tools > .btn, .atlas-tools > .menu { flex: 1 1 0; min-width: 0; }
   .atlas-tools > .btn, .atlas-tools > .menu > .btn { flex-direction: column; gap: 2px; height: 52px; width: 100%; padding: 0 2px; font-size: .74rem; }
-  .atlas-tools .menu-pop { top: auto; bottom: calc(100% + 8px); left: 50%; translate: -50% 0; transform-origin: 50% 100%; }
+  .atlas-tools .menu { position: static; } /* o menu usa a largura da barra: preso ao botão, sairia da tela */
+  .atlas-tools .menu-pop { top: auto; bottom: calc(100% + 8px); left: 8px; right: 8px; width: auto; max-width: none; transform-origin: 60% 100%; }
   .atlas-dock { left: 8px; bottom: 8px; width: calc(100% - 16px); }
   .atlas-dock-acts .btn { flex: 1 1 auto; }
+  .known-btn { min-height: 44px; }
   .atlas-swatch { width: 34px; height: 34px; }
   .atlas-zoombar .no-touch { display: none; } /* há a pinça */
 }

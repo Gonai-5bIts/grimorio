@@ -1,10 +1,11 @@
 import {
   Anchor, Axe, Bed, Beer, Bird, BookOpen, Bug, Castle, Church, CircleQuestionMark, Coins, Compass, Crown, DoorOpen, Eye, Fish, Flag, Flame,
-  FlaskConical, Footprints, Gem, Ghost, Hammer, HeartPulse, House, KeyRound, Landmark, MapPin as PinIcon, Moon, Mountain, Music, Package, PawPrint,
-  Pickaxe, ScrollText, Shield, Ship, Skull, Snowflake, Sparkles, Star, Store, Sun, Swords, Tent, Trees, TriangleAlert, User, Users, Waves, Wheat,
+  FlaskConical, Footprints, Gem, Ghost, Hammer, HeartPulse, House, KeyRound, Landmark, LockKeyhole, MapPin as PinIcon, Moon, Mountain, Music, Package, PawPrint,
+  Pickaxe, Ear, ScrollText, Shield, Ship, Skull, Snowflake, Sparkles, Star, Store, Sun, Swords, Tent, Trees, TriangleAlert, User, Users, Waves, Wheat,
   type LucideIcon,
 } from 'lucide-react';
-import type { CampaignMap, Entity, Id, MapPin, PinLook, PinShape, PinSize, PinStyle } from '../db/types';
+import { KINDS } from './kinds';
+import type { CampaignMap, Entity, EntityKind, Id, MapPin, PinKnown, PinLook, PinShape, PinSize, PinStyle } from '../db/types';
 
 // Aparência dos marcadores: formatos, ícones, cores e modelos prontos.
 // No arquivo vão só as nossas chaves ("castelo"), nunca o nome do ícone na biblioteca, que pode mudar.
@@ -78,6 +79,26 @@ export const PRESETS: PinStyle[] = [
 ];
 /** Marcador novo sem modelo escolhido: o ícone segue o que for ligado a ele. */
 export const DEFAULT_BRUSH: Brush = { color: PIN_COLORS[0].hex, look: { shape: 'alfinete' } };
+
+/** Ainda com a cara de fábrica, assume a cor do tipo do elemento; aparência escolhida à mão fica. */
+export const colorFor = (b: { color: string; look?: PinLook }, kind: EntityKind) =>
+  (b.color === DEFAULT_BRUSH.color && !b.look?.icon && !b.look?.text ? KINDS[kind].color : b.color);
+
+/** O que o grupo sabe de um ponto. Anotação do mestre: não esconde nada de ninguém. */
+export const KNOWN: { id: PinKnown; label: string; short: string; icon: LucideIcon }[] = [
+  { id: 'mestre', label: 'Só eu sei', short: 'Só eu sei', icon: LockKeyhole },
+  { id: 'ouviu', label: 'O grupo ouviu falar', short: 'Ouviu falar', icon: Ear },
+  { id: 'foi', label: 'O grupo já foi', short: 'Já foi', icon: Footprints },
+];
+export const cleanKnown = (v: unknown): PinKnown | undefined => KNOWN.find((k) => k.id === v)?.id;
+
+/** Filtro de "Mostrar". Lista vazia ou texto vazio = não filtra por aquilo. */
+export interface PinFilter { kinds: (EntityKind | 'solto')[]; known: (PinKnown | 'nada')[]; tag: string }
+export const NO_FILTER: PinFilter = { kinds: [], known: [], tag: '' };
+export const isFiltering = (f: PinFilter) => f.kinds.length > 0 || f.known.length > 0 || !!f.tag;
+export function passes(p: MapPin, e: Entity | undefined, f: PinFilter): boolean {
+  return (!f.kinds.length || f.kinds.includes(e?.kind ?? 'solto')) && (!f.known.length || f.known.includes(p.known ?? 'nada')) && (!f.tag || !!e?.tags.includes(f.tag));
+}
 
 /** Lê uma aparência de qualquer origem (arquivo, navegador): valor desconhecido cai no padrão. */
 export function cleanLook(v: unknown): PinLook | undefined {

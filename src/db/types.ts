@@ -38,6 +38,7 @@ export interface Campaign {
   system: string; // texto livre: o app não depende de sistema
   relationTypes: RelationType[];
   pinStyles?: PinStyle[]; // modelos de marcador salvos pelo mestre
+  party?: PartySpot | null; // onde o grupo está agora: um lugar só na campanha
   createdAt: number;
   updatedAt: number;
 }
@@ -141,8 +142,13 @@ export interface MapPin {
   mapId: Id | null; // ou leva para outro mapa (ex.: reino › cidade)
   color: string; // #rrggbb
   note: string;
+  known?: PinKnown; // o que o grupo sabe deste ponto; ausente = não anotado
   look?: PinLook; // ausente em marcadores antigos: círculo com o ícone automático
 }
+
+export type PinKnown = 'mestre' | 'ouviu' | 'foi';
+/** Lugar do grupo num mapa, em fração da imagem (0 a 1), como os marcadores. */
+export interface PartySpot { mapId: Id; x: number; y: number }
 
 export type PinShape = 'alfinete' | 'circulo' | 'escudo' | 'losango' | 'bandeira' | 'icone';
 export type PinSize = 'p' | 'm' | 'g';

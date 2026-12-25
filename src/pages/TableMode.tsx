@@ -1,5 +1,7 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '../db/db';
 import { useDeferredValue, useMemo, useState } from 'react';
-import { Swords, Check, Clock, PauseCircle, Plus, X, Send, Flag, Search as SearchIcon, Eye, EyeOff } from 'lucide-react';
+import { Map as MapIcon, Swords, Check, Clock, PauseCircle, Plus, X, Send, Flag, Search as SearchIcon, Eye, EyeOff } from 'lucide-react';
 import type { ItemStatus, Session } from '../db/types';
 import { pickSession, useCampaign, useResolve } from '../lib/campaign';
 import { KINDS } from '../lib/kinds';
@@ -43,6 +45,10 @@ function Table({ s }: { s: Session }) {
   const d = useCampaign();
   const { openEntity, confirm, toast } = useUI();
   const up = (patch: Patch<Session>) => saved(() => updateSession(s.id, patch));
+  const maps = useLiveQuery(() => db.maps.where('campaignId').equals(d.campaign.id).toArray(), [d.campaign.id]);
+  const partyMap = maps?.find((m) => m.id === d.campaign.party?.mapId);
+  // sem grupo no mapa: com um mapa só, já abre pedindo o lugar; com vários, deixa escolher
+  const toParty = () => { const m = partyMap ?? (maps?.length === 1 ? maps[0] : null); if (m) go(d.campaign.id, 'mapas', m.id, { grupo: '1' }); else go(d.campaign.id, 'mapas'); };
   const [log, setLog] = useState('');
   const [newItem, setNewItem] = useState('');
   const [q, setQ] = useState('');
@@ -87,6 +93,7 @@ function Table({ s }: { s: Session }) {
             {[...d.sessions].sort((a, b) => b.number - a.number).map((x) => <option key={x.id} value={x.id}>Sessão {x.number}{x.title ? ` · ${x.title}` : ''}{x.status === 'done' ? ' (jogada)' : ''}</option>)}
           </select>
         )}
+        {!!maps?.length && <Btn icon={<MapIcon size={16} />} onClick={toParty} title={partyMap ? `O grupo está em ${partyMap.name}` : 'Escolha no mapa onde o grupo está'}>{partyMap ? 'Onde o grupo está' : 'Pôr o grupo no mapa'}</Btn>}
         {s.status === 'planned'
           ? <Btn variant="primary" icon={<Flag size={16} />} onClick={finish}>Encerrar sessão</Btn>
           : <span className="chip">Jogada</span>}

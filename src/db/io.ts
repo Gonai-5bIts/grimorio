@@ -12,7 +12,7 @@ import { localDay } from '../lib/format';
 import { aiGuide } from '../lib/ai-guide';
 import { parseLoose } from '../lib/loose-json';
 import { norm } from '../lib/search';
-import { cleanLook, cleanStyles, isHex } from '../lib/pins';
+import { cleanKnown, cleanLook, cleanStyles, isHex } from '../lib/pins';
 import { repairFile, type ImportNote } from './repair';
 import { describeMindMap, isColumnTable, layoutMindMap, pairKey, placeMissing } from '../lib/mindmap';
 
@@ -123,7 +123,7 @@ function sanitizeMap(m: Record<string, any>, now: number): CampaignMap {
   const pins = (Array.isArray(m.pins) ? m.pins : []).filter(isObj).map((p) => ({
     id: str(p.id) || uid(), x: unit(p.x), y: unit(p.y), label: str(p.label), note: str(p.note),
     entityId: typeof p.entityId === 'string' ? p.entityId : null, mapId: typeof p.mapId === 'string' ? p.mapId : null,
-    color: isHex(p.color) ? p.color : '#d9a648', ...(cleanLook(p.look) ? { look: cleanLook(p.look) } : {}),
+    color: isHex(p.color) ? p.color : '#d9a648', ...(cleanKnown(p.known) ? { known: cleanKnown(p.known) } : {}), ...(cleanLook(p.look) ? { look: cleanLook(p.look) } : {}),
   }));
   // medida absurda deixaria o mapa invisível; com 0, vale o tamanho da própria imagem
   const sized = [m.imageW, m.imageH].every((v) => typeof v === 'number' && v >= 1 && v <= 65535);
@@ -191,12 +191,14 @@ export function validateExport(input: unknown): CampaignExport {
     return x;
   });
   const c = v.campaign;
+  const party = isObj(c.party) && mids.has(c.party.mapId) ? { mapId: c.party.mapId as Id, x: unit(c.party.x), y: unit(c.party.y) } : null;
   const campaign: Campaign = {
     id: str(c.id), name: c.name, description: str(c.description), system: str(c.system),
     relationTypes: (Array.isArray(c.relationTypes) ? c.relationTypes : [])
       .filter((t: unknown): t is Record<string, any> => isObj(t) && typeof t.id === 'string')
       .map((t: Record<string, any>) => ({ id: t.id, label: str(t.label, 'relacionado a'), color: color(t.color) })),
     ...(cleanStyles(c.pinStyles, uid).length ? { pinStyles: cleanStyles(c.pinStyles, uid) } : {}),
+    ...(party ? { party } : {}),
     createdAt: num(c.createdAt, now), updatedAt: num(c.updatedAt, now),
   };
   return { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: num(v.exportedAt, now), campaign, entities, relationships, sessions, maps, mapaMental: sanitizeMindTree(v.mapaMental) };
@@ -301,6 +303,7 @@ async function importCampaignRaw(data: CampaignExport, nameSuffix: string): Prom
   await db.transaction('rw', [db.campaigns, db.entities, db.images, db.relationships, db.sessions, db.maps, db.mapImages], async () => {
     await db.campaigns.add({
       ...data.campaign, id: campaignId, relationTypes: relTypes,
+      ...(data.campaign.party ? { party: { ...data.campaign.party, mapId: mapIds.get(data.campaign.party.mapId)! } } : {}),
       name: data.campaign.name + nameSuffix, updatedAt: Date.now(),
     });
     await db.entities.bulkAdd(entities);

@@ -1,20 +1,25 @@
-import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { CircleQuestionMark, Eye, List, MapPinPlus, Maximize, Minimize, Ruler, Fullscreen, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { forwardRef, memo, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { CircleQuestionMark, Eye, List, MapPinPlus, Maximize, Minimize, Ruler, Fullscreen, Users, X, ZoomIn, ZoomOut } from 'lucide-react';
 import type { CampaignMap, Entity, Id, MapPin } from '../db/types';
 import { useCampaign } from '../lib/campaign';
 import { isNarrow } from '../lib/device';
 import { parseNumber, plural } from '../lib/format';
-import { pinCenter, pinName, pinPx, pinTitle, type Brush } from '../lib/pins';
+import { isFiltering, KNOWN, NO_FILTER, passes, pinCenter, pinName, pinPx, pinTitle, type Brush, type PinFilter } from '../lib/pins';
 import { useUI } from '../lib/store';
 import { Menu } from './Menu';
 import { Segmented } from './motion';
+import { PartyCard, PartyToken } from './Party';
 import { PinBadge } from './PinBadge';
+import { PinFilters } from './PinFilters';
+import { KnownMark } from './PinKnown';
 import { PinCard, type PinAction } from './PinCard';
 import { StyleRow } from './PinLookEditor';
 import { Btn } from './ui';
 
-export type MapMode = 'view' | 'pin' | 'measure' | 'scale';
-export interface MapViewerHandle { setMode: (m: MapMode) => void }
+export type MapMode = 'view' | 'pin' | 'measure' | 'scale' | 'party';
+export interface MapViewerHandle { setMode: (m: MapMode, series?: boolean) => void }
+/** Em `goTo`, leva ao grupo em vez de a um marcador; sem grupo neste mapa, pede o lugar. */
+export const PARTY = '@grupo';
 type Pt = { x: number; y: number };
 type View = { x: number; y: number; k: number };
 type Names = 'sempre' | 'escolhido' | 'nunca';
@@ -39,22 +44,34 @@ interface Props {
   onAddPin: (x: number, y: number, series: boolean) => void;
   onMovePin: (id: Id, x: number, y: number) => void;
   onAct: (p: MapPin, a: PinAction) => void;
+  onKnown: (id: Id, k: MapPin['known']) => void;
   onSaveScale: (s: NonNullable<CampaignMap['scale']>) => Promise<boolean>;
   onEsc: () => void;
   onHelp: () => void; helpOn: boolean;
   onList: () => void; listOn: boolean;
+  onMode: (m: MapMode) => void;
+  placing: { name: string; left: number } | null; // quem da campanha o próximo toque põe no mapa
+  onSkip: () => void;
+  filter: PinFilter;
+  onFilter: (f: PinFilter) => void;
+  party: Pt | null; // o grupo, se estiver neste mapa
+  partyAway: { id: Id; name: string } | null; // ou o mapa onde ele está
+  onParty: (at: Pt | null) => void;
+  onPartyAway: () => void;
 }
 
 const Pin = memo(function Pin({ p, e, title, x, y, named, sel, fresh, dragging }: {
   p: MapPin; e?: Entity; title: string; x: number; y: number; named: boolean; sel: boolean; fresh: boolean; dragging: boolean;
 }) {
   const c = pinCenter(p); const px = pinPx(p); const shape = p.look?.shape ?? 'circulo';
+  const known = KNOWN.find((k) => k.id === p.known)?.label;
   const stem = shape === 'circulo' || shape === 'escudo' || shape === 'losango';
   return (
     <button type="button" data-pin={p.id} className={`atlas-pin ${stem ? 'stem' : ''} ${sel ? 'sel' : ''} ${fresh ? 'fresh' : ''} ${dragging ? 'dragging' : ''}`}
       style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: px, height: px, '--dx': `${c.x}px`, '--dy': `${c.y}px` } as CSSProperties}
-      aria-label={`Marcador: ${title}`} title={named ? undefined : title}>
+      aria-label={`Marcador: ${title}${known ? `. ${known}` : ''}`} title={named ? undefined : title}>
       <PinBadge p={p} e={e} />
+      <KnownMark known={p.known} />
       {named && <span className="atlas-pin-label">{title}</span>}
     </button>
   );
@@ -73,7 +90,7 @@ const PinLayer = memo(function PinLayer({ pins, maps, byId, names, selected, fre
 
 /** Visualizador do mapa: zoom (roda, botões, pinça), arrastar, tela cheia, marcadores e régua. */
 export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(props, ref) {
-  const { map, image, maps, selected, onSelect, fresh, editing, brush } = props;
+  const { map, image, maps, selected, onSelect, fresh, editing, brush, filter, placing, party } = props;
   const { byId } = useCampaign();
   const toast = useUI((s) => s.toast);
   const wrap = useRef<HTMLDivElement>(null);
@@ -102,11 +119,18 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   const [fs, setFs] = useState(false);
   const [dragPos, setDragPos] = useState<{ id: Id; x: number; y: number } | null>(null);
 
-  const setMode = (m: MapMode) => {
-    setModeRaw(m); setPts([]); setHover(null); setPlaced(0);
+  const [partyOpen, setPartyOpen] = useState(false);
+  const setMode = (m: MapMode, inSeries = false) => {
+    setModeRaw(m); setPts([]); setHover(null); setPlaced(0); setPartyOpen(false);
     if (m !== 'view') { onSelect(null); setBare(false); }
-    if (m !== 'pin') setSeries(false);
+    if (m !== 'pin') setSeries(false); else if (inSeries) setSeries(true);
+    props.onMode(m);
   };
+  // o escolhido, o em edição e o recém-criado aparecem mesmo fora do filtro: ninguém procura um marcador que "sumiu"
+  const pins = useMemo(() => (isFiltering(filter)
+    ? map.pins.filter((p) => p.id === selected || p.id === editing || p.id === fresh || passes(p, p.entityId ? byId.get(p.entityId) : undefined, filter)) : map.pins),
+  [map.pins, byId, filter, selected, editing, fresh]);
+  const nHidden = map.pins.length - pins.length;
   const fitK = size.w && W ? Math.min(size.w / W, size.h / H) * 0.96 : 1;
   const clampK = (k: number) => Math.min(Math.max(k, fitK * 0.5), Math.max(fitK * 24, 4));
 
@@ -139,21 +163,24 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
     const g = props.goTo;
     if (!g || went.current === g || !size.w || !W) return;
     went.current = g;
-    const p = map.pins.find((x) => x.id === g.id); if (!p) return;
+    if (g.id === PARTY && !party) { setMode('party'); return; }
+    const p = g.id === PARTY ? party : map.pins.find((x) => x.id === g.id); if (!p) return;
+    if (g.id === PARTY) { onSelect(null); setPartyOpen(true); }
     const k = Math.min(Math.max(viewRef.current.k, fitK * 1.6), clampK(Infinity));
     setBare(false); userMoved.current = true; glide();
     apply({ k, x: size.w / 2 - p.x * W * k, y: size.h * (isNarrow() ? 0.3 : 0.45) - p.y * H * k });
   }, [props.goTo, size.w, W]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // o cartão (ou a folha de edição, no celular) não pode ficar por cima do marcador escolhido
+  useEffect(() => { if (selected || editing) setPartyOpen(false); }, [selected, editing]);
   useEffect(() => {
-    const p = map.pins.find((x) => x.id === (selected ?? editing)); if (!p || !size.w || !W) return;
+    const p = partyOpen && party ? party : map.pins.find((x) => x.id === (selected ?? editing)); if (!p || !size.w || !W) return;
     const dock = wrap.current?.querySelector('.atlas-dock');
     const v = viewRef.current; const sx = v.x + p.x * W * v.k; const sy = v.y + p.y * H * v.k;
-    const limit = selected ? (dock && (isNarrow() || sx < dock.clientWidth + 40) ? size.h - dock.clientHeight - 24 : size.h) : isNarrow() ? size.h * 0.34 : size.h;
+    const limit = selected || partyOpen ? (dock && (isNarrow() || sx < dock.clientWidth + 40) ? size.h - dock.clientHeight - 24 : size.h) : isNarrow() ? size.h * 0.34 : size.h;
     if (sy <= limit) return;
     userMoved.current = true; glide(); apply({ ...v, y: v.y - (sy - limit) });
-  }, [selected, editing]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected, editing, partyOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // roda do mouse: precisa de listener nativo (passive: false) para segurar a rolagem da página
   const zoomRef = useRef(zoomAt); zoomRef.current = zoomAt;
@@ -186,6 +213,7 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   const escRef = useRef(() => {});
   escRef.current = () => {
     if (mode !== 'view') setMode('view');
+    else if (partyOpen) setPartyOpen(false);
     else if (selected) onSelect(null);
     else props.onEsc();
   };
@@ -210,8 +238,10 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   const pick = (p: MapPin) => {
     if (mode === 'pin') setMode('view');
     if (jump && p.entityId && byId.has(p.entityId)) { props.onAct(p, 'mental'); return; }
-    onSelect(selected === p.id ? null : p.id);
+    setPartyOpen(false); onSelect(selected === p.id ? null : p.id);
   };
+  const showParty = () => { onSelect(null); setPartyOpen(!partyOpen); };
+  const moveParty = (n: Pt) => { props.onParty({ x: n.x, y: n.y }); setMode('view'); setPartyOpen(true); };
   const place = (n: Pt) => {
     props.onAddPin(n.x, n.y, series);
     if (series) setPlaced((c) => c + 1); else setMode('view');
@@ -219,7 +249,7 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
 
   // ---- gestos: tudo passa pelo palco, então arrastar ou pinçar a partir de um marcador também move o mapa ----
   const ptrs = useRef(new Map<number, Pt>());
-  type Gest = { kind: 'pan'; s: Pt; v: View; moved: boolean; pin?: MapPin } | { kind: 'pinch'; d0: number; m0: Pt; v: View }
+  type Gest = { kind: 'pan'; s: Pt; v: View; moved: boolean; pin?: MapPin; party?: boolean } | { kind: 'pinch'; d0: number; m0: Pt; v: View }
     | { kind: 'pin'; pin: MapPin; s: Pt; moved: boolean; last: Pt };
   const gest = useRef<Gest | null>(null);
   const movable = (p: MapPin) => mode === 'pin' || editing === p.id;
@@ -229,15 +259,16 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
     if (!(target as HTMLElement).closest('.atlas-pin')) return undefined;
     const v = viewRef.current;
     const d = (p: MapPin) => { const c = pinCenter(p); return dist(l, { x: v.x + p.x * W * v.k + c.x, y: v.y + p.y * H * v.k + c.y }); };
-    return map.pins.reduce<MapPin | undefined>((best, p) => (!best || d(p) < d(best) ? p : best), undefined);
+    return pins.reduce<MapPin | undefined>((best, p) => (!best || d(p) < d(best) ? p : best), undefined);
   };
 
   const click = (l: Pt, pin?: MapPin) => {
     if (pin && (mode === 'view' || mode === 'pin')) { pick(pin); return; }
     const n = pin ? { x: pin.x, y: pin.y } : toNorm(l); // medir a partir de um marcador usa o ponto exato dele
-    if (mode === 'view') { onSelect(null); return; }
+    if (mode === 'view') { onSelect(null); setPartyOpen(false); return; }
     if (n.x < 0 || n.x > 1 || n.y < 0 || n.y > 1) return;
     if (mode === 'pin') { place(n); return; }
+    if (mode === 'party') { moveParty(n); return; }
     const p = { x: n.x * W, y: n.y * H };
     setPts((old) => (old.length >= 2 ? (mode === 'measure' ? [p] : old) : [...old, p]));
   };
@@ -249,7 +280,7 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
     stage.current!.setPointerCapture(e.pointerId);
     ptrs.current.set(e.pointerId, p);
     if (ptrs.current.size === 1) {
-      gest.current = pin && movable(pin) ? { kind: 'pin', pin, s: p, moved: false, last: pin } : { kind: 'pan', s: p, v: viewRef.current, moved: false, pin };
+      gest.current = pin && movable(pin) ? { kind: 'pin', pin, s: p, moved: false, last: pin } : { kind: 'pan', s: p, v: viewRef.current, moved: false, pin, party: !!(e.target as HTMLElement).closest('.atlas-party') };
     } else if (ptrs.current.size === 2) {
       const [a, b] = [...ptrs.current.values()];
       setDragPos(null);
@@ -282,7 +313,7 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
     if (!ptrs.current.delete(e.pointerId)) return;
     const g = gest.current;
     if (g && g.kind !== 'pinch' && !ptrs.current.size && !cancel) {
-      if (!g.moved) click(local(e), g.pin);
+      if (!g.moved) { if (g.kind === 'pan' && g.party && mode === 'view') showParty(); else click(local(e), g.pin); }
       else if (g.kind === 'pin') props.onMovePin(g.pin.id, g.last.x, g.last.y);
     }
     if (ptrs.current.size === 1) { const [p] = [...ptrs.current.values()]; gest.current = { kind: 'pan', s: p, v: viewRef.current, moved: true }; }
@@ -325,14 +356,19 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
 
   const sel = selected ? map.pins.find((p) => p.id === selected) : undefined;
   const nPins = map.pins.length;
+  const under = party ? map.pins.find((p) => p.x === party.x && p.y === party.y) : undefined;
   const pickNames = (v: Names) => { setNames(v); localStorage.setItem('grimorio:map-names', v); };
   const pickJump = (v: boolean) => { setJump(v); localStorage.setItem('grimorio:map-click', v ? 'mental' : 'cartao'); };
 
-  const strip: ReactNode = mode === 'pin'
+  const strip: ReactNode = mode === 'pin' && placing
+    ? <>Toque onde fica <strong>{placing.name}</strong>.{placing.left > 0 && ` ${placing.left === 1 ? 'Falta mais 1' : `Faltam mais ${placing.left}`}.`}</>
+    : mode === 'party' ? <>Toque onde o grupo está agora.{props.partyAway && <> Hoje ele está em <strong>{props.partyAway.name}</strong>.</>}</>
+    : mode === 'pin'
     ? (series ? <>Toque em cada lugar. {placed > 0 && <strong>{plural(placed, 'marcador posto', 'marcadores postos')}.</strong>}</> : 'Toque no lugar do mapa. Arraste um marcador para mudá-lo de lugar.')
     : mode === 'measure' ? <>{pts.length === 1 ? 'Agora toque no destino.' : 'Toque em dois pontos para medir a distância.'}{!sc && ' Sem escala, a medida sai em pixels.'}</>
       : mode === 'scale' ? 'Toque nas duas pontas de um trecho de tamanho conhecido, como a régua desenhada no mapa.'
         : bare ? <><strong>{plural(nPins, 'marcador escondido', 'marcadores escondidos')}.</strong> Nada foi apagado.</>
+          : nHidden ? <><strong>{pins.length} de {nPins} à mostra.</strong> Os outros estão só escondidos pelo filtro.</>
           : nPins ? (jump ? 'Toque num marcador para ver no mapa mental.' : 'Toque num marcador para ver o que há ali.')
             : 'Toque em Marcar e depois num lugar do mapa para guardar o que existe ali.';
 
@@ -345,9 +381,11 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
       <div className="atlas-tools" role="toolbar" aria-label="Ferramentas do mapa">
         {tool(mode === 'pin', <MapPinPlus size={17} />, 'Marcar', () => setMode(mode === 'pin' ? 'view' : 'pin'), 'is-primary')}
         {tool(mode === 'measure' || mode === 'scale', <Ruler size={17} />, 'Medir', () => setMode(mode === 'measure' || mode === 'scale' ? 'view' : 'measure'))}
+        {tool(mode === 'party' || partyOpen, <Users size={17} />, 'Grupo', () => { if (mode === 'party' || partyOpen) setMode('view'); else if (party) { setMode('view'); props.onPartyAway(); } else setMode('party'); })}
         <Menu icon={<Eye size={17} />} label="Mostrar" showLabel className="atlas-show">
           {() => (
             <>
+              <PinFilters map={map} filter={filter} onFilter={(f) => { onSelect(null); props.onFilter(f); }} />
               <div className="field"><label>Nomes no mapa</label>
                 <Segmented className="labeled wide" label="Nomes no mapa">
                   <button type="button" aria-pressed={names === 'sempre'} onClick={() => pickNames('sempre')}>Sempre</button>
@@ -371,11 +409,14 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
 
       <div className="atlas-strip">
         <p role="status">{strip}</p>
-        {mode === 'pin' && <label className="check"><input type="checkbox" checked={series} onChange={(e) => { setSeries(e.target.checked); setPlaced(0); }} /> Colocar em sequência</label>}
+        {mode === 'pin' && placing && series && <Btn size="sm" variant="ghost" onClick={props.onSkip}>Pular</Btn>}
+        {mode === 'party' && props.partyAway && <Btn size="sm" onClick={props.onPartyAway}>Ir até lá</Btn>}
+        {mode === 'pin' && !placing && <label className="check"><input type="checkbox" checked={series} onChange={(e) => { setSeries(e.target.checked); setPlaced(0); }} /> Colocar em sequência</label>}
         {mode === 'measure' && !sc && <Btn size="sm" onClick={() => setMode('scale')}>Definir escala</Btn>}
+        {mode === 'view' && !bare && nHidden > 0 && <Btn size="sm" onClick={() => props.onFilter(NO_FILTER)}>Mostrar tudo</Btn>}
         {mode === 'view' && bare && <Btn size="sm" onClick={() => setBare(false)}>Mostrar</Btn>}
         {mode !== 'view' && <Btn size="sm" variant={series && placed ? 'primary' : 'ghost'} icon={series && placed ? undefined : <X size={14} />} onClick={() => setMode('view')} title="Sair da ferramenta (Esc)">{series && placed ? 'Concluir' : 'Sair'}</Btn>}
-        {mode === 'pin' && <StyleRow value={brush} auto={props.autoBrush} onPick={(s) => props.onBrush(s)} />}
+        {mode === 'pin' && !placing && <StyleRow value={brush} auto={props.autoBrush} onPick={(s) => props.onBrush(s)} />}
       </div>
 
       <div
@@ -385,8 +426,9 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
         onPointerLeave={() => setHover(null)} onKeyDown={onKey}
         onClick={(e) => { // clique sem ponteiro: Enter, Espaço ou leitor de tela
           const id = e.detail === 0 && (e.target as HTMLElement).closest<HTMLElement>('.atlas-pin')?.dataset.pin;
+          if (e.detail === 0 && mode === 'view' && (e.target as HTMLElement).closest('.atlas-party')) { showParty(); return; }
           const p = id && map.pins.find((x) => x.id === id);
-          if (p) { if (mode === 'measure' || mode === 'scale') click({ x: 0, y: 0 }, p); else pick(p); }
+          if (p) { if (mode === 'measure' || mode === 'scale' || mode === 'party') click({ x: 0, y: 0 }, p); else pick(p); }
         }}
       >
         <div
@@ -394,7 +436,8 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
           style={{ width: W || undefined, height: H || undefined, transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`, '--inv': 1 / view.k } as CSSProperties}
         >
           <img src={image} alt="" draggable={false} onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
-          {!bare && <PinLayer pins={map.pins} maps={maps} byId={byId} names={names} selected={selected ?? editing} fresh={fresh} drag={dragPos} />}
+          {!bare && <PinLayer pins={pins} maps={maps} byId={byId} names={names} selected={selected ?? editing} fresh={fresh} drag={dragPos} />}
+          {party && <PartyToken x={party.x} y={party.y} beside={!!under && !bare} sel={partyOpen} />}
           {a && W > 0 && (
             <svg className="atlas-ruler" width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden>
               {b && <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} />}
@@ -425,7 +468,8 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
           </form>
         )}
 
-        {sel && !dragPos && W > 0 && <PinCard key={sel.id} p={sel} maps={maps} onAct={(x) => props.onAct(sel, x)} />}
+        {sel && !dragPos && W > 0 && <PinCard key={sel.id} p={sel} maps={maps} onAct={(x) => props.onAct(sel, x)} onKnown={(k) => props.onKnown(sel.id, k)} partyHere={under?.id === sel.id} />}
+        {partyOpen && party && !sel && <PartyCard place={under ? pinName(under, byId, maps) : ''} onMove={() => setMode('party')} onRemove={() => { setPartyOpen(false); props.onParty(null); }} onClose={() => setPartyOpen(false)} />}
       </div>
     </div>
   );

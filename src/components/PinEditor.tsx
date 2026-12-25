@@ -5,12 +5,13 @@ import { createEntity } from '../db/repo';
 import { useCampaign, useLinkSuggest } from '../lib/campaign';
 import { hasKeyboard } from '../lib/device';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
-import { DEFAULT_BRUSH, type Brush } from '../lib/pins';
+import { colorFor, type Brush } from '../lib/pins';
 import { save } from '../lib/save';
 import { useUI } from '../lib/store';
 import { EntityPicker } from './EntityPicker';
 import { HoldBtn } from './motion';
 import { PinBadge } from './PinBadge';
+import { KnownPicker } from './PinKnown';
 import { PinLookEditor } from './PinLookEditor';
 import { AutoText, Avatar, Btn } from './ui';
 
@@ -31,9 +32,7 @@ export function PinEditor({ p, m, maps, start, fresh, onChange, onLook, onBrush,
   // local ligado que já tem mapa próprio: sugere a ligação
   const locMap = e?.kind === 'location' && !p.mapId ? others.find((x) => x.locationId === e.id) : undefined;
   const link = (x: Entity) => {
-    // marcador ainda com a cara de fábrica assume a cor do tipo; aparência escolhida à mão fica
-    const plain = p.color === DEFAULT_BRUSH.color && !p.look?.icon && !p.look?.text;
-    onChange({ entityId: x.id, ...(plain ? { color: KINDS[x.kind].color } : {}), ...(p.label.trim() === x.name ? { label: '' } : {}) });
+    onChange({ entityId: x.id, color: colorFor(p, x.kind), ...(p.label.trim() === x.name ? { label: '' } : {}) });
     setLinking(null);
   };
   return (
@@ -85,6 +84,8 @@ export function PinEditor({ p, m, maps, start, fresh, onChange, onLook, onBrush,
         </div>
         {locMap && <Btn size="sm" variant="ghost" icon={<MapIcon size={14} />} onClick={() => onChange({ mapId: locMap.id })}>Ligar ao mapa "{locMap.name}"</Btn>}
       </div>
+
+      <div className="field"><label>O que o grupo sabe</label><KnownPicker value={p.known} onChange={(known) => onChange({ known })} /></div>
 
       <AutoText label="Nota" multiline rows={2} value={p.note} saveKey={`${m.id}:pin:${p.id}:note`} onCommit={(note) => onChange({ note })} suggest={suggest} placeholder="O que há aqui, quem guarda, perigo… Digite [[ para citar um elemento." />
       <div className="row gap-sm wrap">

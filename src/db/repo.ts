@@ -283,6 +283,8 @@ export async function deleteMap(id: Id) {
     for (const o of await db.maps.where('campaignId').equals(m.campaignId).toArray()) {
       if (o.pins.some((p) => p.mapId === id)) await db.maps.update(o.id, { pins: o.pins.map((p) => (p.mapId === id ? { ...p, mapId: null } : p)) });
     }
+    const c = await db.campaigns.get(m.campaignId);
+    if (c?.party?.mapId === id) await db.campaigns.update(c.id, { party: null });
     await db.mapImages.delete(id);
     await db.maps.delete(id);
     await touchCampaign(m.campaignId);

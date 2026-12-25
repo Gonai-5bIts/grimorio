@@ -1,11 +1,11 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { db } from './db';
-import { createCampaign, createEntity, createMap, renameLinks, updateCampaign, updateEntity, updateMap } from './repo';
+import { createCampaign, createEntity, createMap, deleteMap, renameLinks, updateCampaign, updateEntity, updateMap } from './repo';
 import { createBackup, exportReadable, importFile, restoreBackup, validateExport } from './io';
 import { installHistory, undo, _flushHistory } from '../lib/history';
-import { cleanLook, cleanStyles, ICONS, inkFor, nextText, PIN_COLORS, PRESETS } from '../lib/pins';
-import type { MapPin, PinLook } from './types';
+import { cleanLook, cleanStyles, ICONS, inkFor, nextText, NO_FILTER, passes, PIN_COLORS, PRESETS } from '../lib/pins';
+import type { Entity, MapPin, PinLook } from './types';
 
 installHistory();
 const pin = (id: string, look?: PinLook, o: Partial<MapPin> = {}): MapPin => ({ id, x: 0.5, y: 0.5, label: id, note: '', entityId: null, mapId: null, color: '#123456', ...(look ? { look } : {}), ...o });
@@ -72,4 +72,57 @@ it('renomear um elemento atualiza os [[links]] da descrição do mapa e das nota
   expect(await renameLinks(v.id, 'Vila', 'Porto')).toBe(1);
   const now = (await db.maps.get(m.id))!;
   expect([now.description, now.pins[0].note]).toEqual(['Perto de [[Porto]]', 'ver [[Porto]]']);
+});
+
+describe('o que o grupo sabe e onde ele está', () => {
+  const only = async (cid: string) => (await db.maps.where('campaignId').equals(cid).toArray());
+  it('sobrevive a exportar, importar e restaurar, apontando para o mapa novo', async () => {
+    const c = await createCampaign('G');
+    await createMap(c.id, { name: 'Outro' });
+    const m = await createMap(c.id, { name: 'Reino', pins: [pin('a', undefined, { known: 'ouviu' }), pin('b')] });
+    await updateCampaign(c.id, { party: { mapId: m.id, x: 0.25, y: 0.75 } });
+    const { ids: [imported], report } = await importFile(JSON.stringify(await exportReadable(c.id)));
+    expect(report.notes).toEqual([]);
+    await createBackup(c.id, 'Manual');
+    const restored = (await restoreBackup((await db.backups.where('campaignId').equals(c.id).first())!.id))!;
+    for (const id of [imported, restored]) {
+      const mine = (await only(id)).find((x) => x.name === 'Reino')!;
+      expect(mine.id).not.toBe(m.id);
+      expect(mine.pins.map((p) => p.known)).toEqual(['ouviu', undefined]);
+      expect((await db.campaigns.get(id))!.party).toEqual({ mapId: mine.id, x: 0.25, y: 0.75 });
+    }
+  });
+
+  it('valor estranho é ignorado: estado inventado, grupo em mapa que não existe, posição fora do mapa', () => {
+    const read = (party: unknown, known: unknown = 'foi') => {
+      const v = validateExport({ format: 'grimorio-campanha', version: 1, campaign: { name: 'X', party }, entities: [], relationships: [], sessions: [], maps: [{ id: 'm', pins: [{ known }] }] });
+      return [v.campaign.party, v.maps![0].pins[0].known];
+    };
+    expect(read({ mapId: 'm', x: 9, y: -1 })).toEqual([{ mapId: 'm', x: 1, y: 0 }, 'foi']);
+    for (const p of [{ mapId: 'sumiu', x: 0, y: 0 }, { x: 1 }, 'x', [], null, 7]) expect(read(p)[0]).toBeUndefined();
+    for (const k of ['constructor', 1, null, '<b>']) expect(read(null, k)[1]).toBeUndefined();
+  });
+
+  it('excluir o mapa tira o grupo dele, e desfazer traz os dois de volta', async () => {
+    const c = await createCampaign('D');
+    const m = await createMap(c.id, {});
+    await updateCampaign(c.id, { party: { mapId: m.id, x: 0.1, y: 0.2 } });
+    _flushHistory();
+    await deleteMap(m.id);
+    expect((await db.campaigns.get(c.id))!.party).toBeNull();
+    await undo(c.id);
+    expect((await only(c.id)).length).toBe(1);
+    expect((await db.campaigns.get(c.id))!.party).toEqual({ mapId: m.id, x: 0.1, y: 0.2 });
+  });
+
+  it('filtro: junta tipo, estado e etiqueta; vazio mostra tudo', () => {
+    const e = { kind: 'location', tags: ['porto'] } as unknown as Entity;
+    const p = pin('a', undefined, { known: 'foi' });
+    expect(passes(p, e, NO_FILTER) && passes(pin('b'), undefined, NO_FILTER)).toBe(true);
+    expect(passes(p, e, { kinds: ['location', 'item'], known: ['foi'], tag: 'porto' })).toBe(true);
+    expect(passes(p, e, { kinds: ['solto'], known: [], tag: '' })).toBe(false);
+    expect(passes(p, e, { kinds: [], known: ['nada'], tag: '' })).toBe(false);
+    expect(passes(pin('b'), undefined, { kinds: ['solto'], known: ['nada'], tag: '' })).toBe(true);
+    expect(passes(pin('b'), undefined, { kinds: [], known: [], tag: 'porto' })).toBe(false);
+  });
 });

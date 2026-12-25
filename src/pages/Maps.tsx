@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Map as MapIcon, Plus, ArrowLeft, Trash2, Globe, ExternalLink, Image as ImageIcon, ImagePlus, ImageOff, Eye, EyeOff, Ellipsis,
-  X, Copy, Link2, Search, Pencil, ChevronRight, Upload, Download, MapPin as PinIcon, Loader2, RulerDimensionLine,
+  X, Copy, Link2, Search, Pencil, ChevronRight, Upload, Users, Download, MapPin as PinIcon, Loader2, RulerDimensionLine,
 } from 'lucide-react';
 import { db } from '../db/db';
 import type { CampaignMap, Id, MapLink, MapPin } from '../db/types';
 import { createBackup } from '../db/io';
-import { createMap, deleteMap, safeUrl, uid, updateMap, type Patch } from '../db/repo';
+import { createMap, deleteMap, safeUrl, uid, updateCampaign, updateMap, type Patch } from '../db/repo';
 import { useCampaign, useLinkSuggest } from '../lib/campaign';
 import { KINDS } from '../lib/kinds';
 import { go, href, useRoute } from '../lib/router';
@@ -17,16 +17,18 @@ import { plural } from '../lib/format';
 import { newStep } from '../lib/history';
 import { shrinkImage } from '../lib/image';
 import { isNarrow } from '../lib/device';
-import { cleanLook, DEFAULT_BRUSH, isHex, nextText, pinName, pinTitle, type Brush } from '../lib/pins';
+import { cleanLook, colorFor, DEFAULT_BRUSH, isFiltering, isHex, nextText, NO_FILTER, passes, pinName, pinTitle, type Brush, type PinFilter } from '../lib/pins';
 import { norm } from '../lib/search';
 import { AutoText, Btn, Empty, SelectField } from '../components/ui';
 import { HoldBtn } from '../components/motion';
-import { MapViewer, fmtNum, type MapMode, type MapViewerHandle } from '../components/MapViewer';
+import { MapViewer, PARTY, fmtNum, type MapMode, type MapViewerHandle } from '../components/MapViewer';
 import { MapHelp } from '../components/MapHelp';
 import { Menu } from '../components/Menu';
+import { OffMap } from '../components/OffMap';
 import { PinBadge } from '../components/PinBadge';
 import type { PinAction } from '../components/PinCard';
 import { PinEditor } from '../components/PinEditor';
+import { KnownMark } from '../components/PinKnown';
 import '../maps.css';
 
 // ---------- utilidades ----------
@@ -171,6 +173,7 @@ function MapList({ maps }: { maps: CampaignMap[] }) {
                   <span className="atlas-card-body">
                     <strong className="truncate">{m.name}</strong>
                     <span className="muted small">{plural(m.pins.length, 'marcador', 'marcadores')} · {plural(m.links.length, 'link', 'links')}</span>
+                    {campaign.party?.mapId === m.id && <span className="small atlas-card-loc"><Users size={12} /> O grupo está aqui</span>}
                     {loc && <span className="small atlas-card-loc"><PinIcon size={12} style={{ color: KINDS.location.color }} /> {loc.name}</span>}
                   </span>
                 </a>
@@ -212,14 +215,21 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
   const setBrush = (b: Brush) => { setBrushRaw(b); try { localStorage.setItem(brushKey(d.campaign.id), JSON.stringify(b)); } catch { /* sem espaço: vale só agora */ } };
   const closeHelp = () => { setHelp(false); localStorage.setItem('grimorio:map-help', '1'); };
   const [fresh, setFresh] = useState<Id | null>(null);
+  const [filter, setFilter] = useState<PinFilter>(NO_FILTER); // vale só enquanto o mapa está aberto
+  // fila de "Ainda fora deste mapa": o ref anda na hora, para dois toques rápidos não porem o mesmo elemento
+  const [queue, setQueueRaw] = useState<Id[]>([]);
+  const queueRef = useRef<Id[]>([]);
+  const setQueue = (l: Id[]) => { queueRef.current = l; setQueueRaw(l); };
   const [busy, setBusy] = useState(false);
   // para listas, passe uma função: ela parte do que está no banco, e duas edições seguidas não se atropelam
   const up = (patch: Patch<CampaignMap>) => saved(() => updateMap(m.id, patch));
   const setPin = (id: Id, patch: Partial<MapPin>) => up((c) => ({ pins: c.pins.map((p) => (p.id === id ? { ...p, ...patch } : p)) }));
   // chegou pela ficha ou voltou do mapa mental: ?marcador=<id>
   useEffect(() => {
+    if (route.sub !== m.id) return;
+    if (route.query.get('grupo')) { setEdit(null); setSheet(false); setSelected(null); setGoTo({ id: PARTY }); return; }
     const id = route.query.get('marcador');
-    if (route.sub !== m.id || !id || !m.pins.some((p) => p.id === id)) return;
+    if (!id || !m.pins.some((p) => p.id === id)) return;
     setEdit(null); setSheet(false); setSelected(id); setGoTo({ id });
   }, [route]); // eslint-disable-line react-hooks/exhaustive-deps
   const parent = maps.find((o) => o.id !== m.id && o.pins.some((p) => p.mapId === m.id));
@@ -265,7 +275,33 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
   const leaveFs = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
   const openEditor = (id: Id, start: 'ligar' | 'criar' | null = null) => { leaveFs(); setSelected(null); setHelp(false); setEdit({ id, start }); };
   const nextBrush = useRef(brush); nextBrush.current = brush;
+  const partyMap = d.campaign.party ? maps.find((x) => x.id === d.campaign.party!.mapId) : undefined;
+  const setParty = async (at: { x: number; y: number } | null) => {
+    const old = d.campaign.party ?? null;
+    if (!(await saved(() => updateCampaign(d.campaign.id, { party: at && { mapId: m.id, x: at.x, y: at.y } })))) return;
+    if (!at || (old && old.mapId !== m.id)) toast(at ? `O grupo saiu de ${partyMap?.name ?? 'outro mapa'} e está aqui.` : 'O grupo saiu do mapa.', 'ok', { label: 'Desfazer', run: () => saved(() => updateCampaign(d.campaign.id, { party: old })) });
+  };
+
+  const place = (ids: Id[], series: boolean) => {
+    setEdit(null); setSelected(null); setSheet(false); if (help) closeHelp();
+    viewer.current?.setMode('pin', series);
+    setQueue(ids);
+  };
+  const next = () => {
+    const rest = queueRef.current.slice(1); setQueue(rest);
+    if (!rest.length) viewer.current?.setMode('view');
+  };
+  const addQueued = async (id: Id, x: number, y: number, series: boolean) => {
+    const e = d.byId.get(id); next();
+    if (!e) { toast('Este elemento não existe mais.', 'info'); return; }
+    const p: MapPin = { id: uid(), x, y, label: '', entityId: id, mapId: null, note: '', color: colorFor(DEFAULT_BRUSH, e.kind), look: DEFAULT_BRUSH.look };
+    if (!(await up((c) => ({ pins: [...c.pins, p] })))) return;
+    setFresh(p.id);
+    if (!series) setSelected(p.id);
+    else if (!queueRef.current.length) toast('Lista concluída.');
+  };
   const addPin = async (x: number, y: number, series: boolean) => {
+    if (queueRef.current.length) { await addQueued(queueRef.current[0], x, y, series); return; }
     const b = nextBrush.current;
     const p: MapPin = { id: uid(), x, y, label: '', entityId: null, mapId: null, color: b.color, note: '', look: b.look };
     // em sequência, "1" é seguido de "2"; muda já, para dois toques rápidos não repetirem o número
@@ -277,7 +313,7 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
   const duplicate = async (p: MapPin) => {
     const text = p.look?.text; const next = text && nextText(text);
     // numerado: é o próximo da série, outro lugar. Sem número: uma cópia de verdade
-    const rest = next && next !== text ? { look: { ...p.look, text: next }, label: '', note: '', entityId: null, mapId: null } : {};
+    const rest = next && next !== text ? { look: { ...p.look, text: next }, known: undefined, label: '', note: '', entityId: null, mapId: null } : {};
     const n: MapPin = { ...p, ...rest, id: uid(), x: p.x > 0.94 ? p.x - 0.04 : p.x + 0.04, y: p.y };
     if (!(await up((c) => ({ pins: [...c.pins, n] })))) return;
     if (next && brush.look.text === next) setBrush({ ...brush, look: { ...brush.look, text: nextText(next) } }); // a série segue daqui
@@ -295,6 +331,7 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
     if (a === 'fechar') { setSelected(null); return; }
     if (a === 'editar') { openEditor(p.id); return; }
     if (a === 'ligar' || a === 'criar') { openEditor(p.id, a); return; }
+    if (a === 'grupo') { void setParty(p); return; }
     leaveFs();
     if (a === 'mapa') { if (p.mapId) go(d.campaign.id, 'mapas', p.mapId); return; }
     if (!p.entityId) return;
@@ -358,6 +395,10 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
               editing={editingPin?.id ?? null} fresh={fresh} goTo={goTo} brush={brush} autoBrush={DEFAULT_BRUSH} onBrush={setBrush}
               onAddPin={addPin} onMovePin={(id, x, y) => setPin(id, { x, y })} onAct={act} onSaveScale={(scale) => up({ scale })} onEsc={closeSide}
               helpOn={help && !editingPin} onHelp={() => { setSelected(null); setSheet(false); if (help && !editingPin) closeHelp(); else { setEdit(null); setHelp(true); } }}
+              onMode={(x) => { if (x !== 'pin') setQueue([]); }} placing={queue.length ? { name: d.byId.get(queue[0])?.name ?? '…', left: queue.length - 1 } : null} onSkip={next}
+              filter={filter} onFilter={setFilter} onKnown={(id, known) => setPin(id, { known })}
+              party={partyMap?.id === m.id ? d.campaign.party! : null} partyAway={partyMap && partyMap.id !== m.id ? partyMap : null} onParty={setParty}
+              onPartyAway={() => { if (!partyMap) return; if (partyMap.id === m.id) setGoTo({ id: PARTY }); else { leaveFs(); go(d.campaign.id, 'mapas', partyMap.id, { grupo: '1' }); } }}
               listOn={sheet} onList={() => { setSelected(null); setEdit(null); if (help) closeHelp(); setSheet(!sheet); }}
             />
           ) : (
@@ -374,8 +415,9 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
               onBrush={(b) => setBrush({ ...b, look: b.look.text ? { ...b.look, text: nextText(b.look.text) } : b.look })}
               onDelete={() => deletePin(editingPin)} onDuplicate={() => duplicate(editingPin)} onClose={() => setEdit(null)} onCreateMap={() => createFor(editingPin)} />
           ) : help && image ? <MapHelp onTry={tool} onClose={closeHelp} /> : <>
-          {image && <PinList m={m} maps={maps} selected={selected} onClose={() => setSheet(false)}
+          {image && <PinList m={m} maps={maps} selected={selected} filter={filter} onClose={() => setSheet(false)}
             onFocus={(p) => { setSheet(false); setGoTo({ id: p.id }); setSelected(p.id); }} onEdit={(p) => { setGoTo({ id: p.id }); openEditor(p.id); }} />}
+          {image && <OffMap m={m} onPlace={place} />}
 
           <section className="block">
             <AutoText label="Descrição" multiline rows={2} value={m.description} saveKey={`${m.id}:desc`} onCommit={(description) => up({ description })} suggest={suggest} placeholder="Região, época, o que os jogadores já conhecem…" />
@@ -493,8 +535,8 @@ function LinksBlock({ m, onAdd, onRemove, onRename, onImport }: {
   );
 }
 
-function PinList({ m, maps, selected, onFocus, onEdit, onClose }: {
-  m: CampaignMap; maps: CampaignMap[]; selected: Id | null; onClose: () => void; onFocus: (p: MapPin) => void; onEdit: (p: MapPin) => void;
+function PinList({ m, maps, selected, filter, onFocus, onEdit, onClose }: {
+  m: CampaignMap; maps: CampaignMap[]; selected: Id | null; filter: PinFilter; onClose: () => void; onFocus: (p: MapPin) => void; onEdit: (p: MapPin) => void;
 }) {
   const { byId } = useCampaign();
   const [q, setQ] = useState('');
@@ -521,12 +563,13 @@ function PinList({ m, maps, selected, onFocus, onEdit, onClose }: {
           <ul className="atlas-pin-list">
             {rows.map(({ p, title }) => {
               const e = p.entityId ? byId.get(p.entityId) : undefined;
+              const off = isFiltering(filter) && !passes(p, e, filter);
               return (
-                <li key={p.id} className={selected === p.id ? 'active' : ''}>
-                  <button type="button" className="atlas-pin-row" onClick={() => onFocus(p)} title="Centralizar no mapa">
-                    <PinBadge p={p} e={e} size={22} />
+                <li key={p.id} className={`${selected === p.id ? 'active' : ''} ${off ? 'is-off' : ''}`}>
+                  <button type="button" className="atlas-pin-row" onClick={() => onFocus(p)} title={off ? 'Escondido pelo filtro. Toque para mostrar' : 'Centralizar no mapa'}>
+                    <span className="pin-mini"><PinBadge p={p} e={e} size={22} /><KnownMark known={p.known} /></span>
                     <span className="grow truncate">{title}</span>
-                    {e && <span className="muted small">{KINDS[e.kind].label}</span>}
+                    {off ? <EyeOff size={14} className="muted" aria-label="Escondido pelo filtro" /> : e && <span className="muted small">{KINDS[e.kind].label}</span>}
                   </button>
                   <Btn size="sm" variant="ghost" icon={<Pencil size={13} />} onClick={() => onEdit(p)} aria-label={`Editar ${title}`} title="Editar marcador" />
                 </li>
