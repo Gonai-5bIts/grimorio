@@ -1,9 +1,10 @@
 import { forwardRef, memo, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { CircleQuestionMark, Eye, List, MapPinPlus, Maximize, Minimize, Ruler, Fullscreen, Users, X, ZoomIn, ZoomOut } from 'lucide-react';
 import type { CampaignMap, Entity, Id, MapPin } from '../db/types';
 import { useCampaign } from '../lib/campaign';
 import { isNarrow } from '../lib/device';
-import { parseNumber, plural } from '../lib/format';
+import { fmtNum, parseNumber, plural } from '../lib/format';
 import { isFiltering, KNOWN, NO_FILTER, passes, pinCenter, pinName, pinPx, pinTitle, type Brush, type PinFilter } from '../lib/pins';
 import { useUI } from '../lib/store';
 import { Menu } from './Menu';
@@ -14,6 +15,7 @@ import { PinFilters } from './PinFilters';
 import { KnownMark } from './PinKnown';
 import { PinCard, type PinAction } from './PinCard';
 import { StyleRow } from './PinLookEditor';
+import { firstRadius, TripPanel, type Stop, type Trip } from './TripPanel';
 import { Btn } from './ui';
 
 export type MapMode = 'view' | 'pin' | 'measure' | 'scale' | 'party';
@@ -27,7 +29,6 @@ type Names = 'sempre' | 'escolhido' | 'nunca';
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 const mid = (a: Pt, b: Pt) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-export const fmtNum = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: n < 10 ? 2 : n < 100 ? 1 : 0 });
 
 interface Props {
   map: CampaignMap;
@@ -50,6 +51,7 @@ interface Props {
   onHelp: () => void; helpOn: boolean;
   onList: () => void; listOn: boolean;
   onMode: (m: MapMode) => void;
+  panel: HTMLElement | null; // lugar, ao lado do mapa, para o painel de Medir
   placing: { name: string; left: number } | null; // quem da campanha o próximo toque põe no mapa
   onSkip: () => void;
   filter: PinFilter;
@@ -91,7 +93,7 @@ const PinLayer = memo(function PinLayer({ pins, maps, byId, names, selected, fre
 /** Visualizador do mapa: zoom (roda, botões, pinça), arrastar, tela cheia, marcadores e régua. */
 export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(props, ref) {
   const { map, image, maps, selected, onSelect, fresh, editing, brush, filter, placing, party } = props;
-  const { byId } = useCampaign();
+  const { byId, campaign } = useCampaign();
   const toast = useUI((s) => s.toast);
   const wrap = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -106,7 +108,10 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   const [mode, setModeRaw] = useState<MapMode>('view');
   const [series, setSeries] = useState(false);
   const [placed, setPlaced] = useState(0);
-  const [pts, setPts] = useState<Pt[]>([]); // pontos da régua, em px da imagem
+  const [pts, setPts] = useState<Stop[]>([]); // pontos da régua, em px da imagem
+  const [trip, setTripRaw] = useState<Trip>('path');
+  const [center, setCenter] = useState<Stop | null>(null); // alcance: de onde sai o círculo
+  const [radius, setRadius] = useState(0); // na unidade do mapa
   const [hover, setHover] = useState<Pt | null>(null);
   const [names, setNames] = useState<Names>(() => {
     const v = localStorage.getItem('grimorio:map-names');
@@ -121,8 +126,9 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
 
   const [partyOpen, setPartyOpen] = useState(false);
   const setMode = (m: MapMode, inSeries = false) => {
-    setModeRaw(m); setPts([]); setHover(null); setPlaced(0); setPartyOpen(false);
+    setModeRaw(m); setPts([]); setCenter(null); setHover(null); setPlaced(0); setPartyOpen(false);
     if (m !== 'view') { onSelect(null); setBare(false); }
+    if (m === 'measure') setTripRaw('path');
     if (m !== 'pin') setSeries(false); else if (inSeries) setSeries(true);
     props.onMode(m);
   };
@@ -220,7 +226,7 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const ui = useUI.getState();
-      if (e.key !== 'Escape' || ui.confirmReq || ui.drawer.length || (e.target as HTMLElement).closest?.('.atlas-side input, .atlas-side textarea, .atlas-side select')) return;
+      if (e.key !== 'Escape' || ui.confirmReq || ui.drawer.length || (e.target as HTMLElement).closest?.('.atlas-side input, .atlas-side textarea, .atlas-side select, .pace-form input')) return;
       escRef.current();
     };
     window.addEventListener('keydown', h);
@@ -262,15 +268,26 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
     return pins.reduce<MapPin | undefined>((best, p) => (!best || d(p) < d(best) ? p : best), undefined);
   };
 
-  const click = (l: Pt, pin?: MapPin) => {
+  const partyStop = (): Stop => ({ x: party!.x * W, y: party!.y * H, name: 'o grupo' });
+  const setTrip = (t: Trip) => {
+    setTripRaw(t); setHover(null);
+    if (t === 'range') { setRadius(firstRadius(map, campaign.travel, W, H)); if (!center && party) setCenter(partyStop()); }
+  };
+  const click = (l: Pt, pin?: MapPin, onParty = false) => {
     if (pin && (mode === 'view' || mode === 'pin')) { pick(pin); return; }
     const n = pin ? { x: pin.x, y: pin.y } : toNorm(l); // medir a partir de um marcador usa o ponto exato dele
     if (mode === 'view') { onSelect(null); setPartyOpen(false); return; }
     if (n.x < 0 || n.x > 1 || n.y < 0 || n.y > 1) return;
     if (mode === 'pin') { place(n); return; }
     if (mode === 'party') { moveParty(n); return; }
-    const p = { x: n.x * W, y: n.y * H };
-    setPts((old) => (old.length >= 2 ? (mode === 'measure' ? [p] : old) : [...old, p]));
+    const p: Stop = onParty && party ? partyStop() : { x: n.x * W, y: n.y * H, ...(pin && pinName(pin, byId, maps) ? { name: pinName(pin, byId, maps) } : {}) };
+    if (mode === 'measure' && trip === 'range') { setCenter(p); return; }
+    setHover(null);
+    setPts((old) => {
+      if (mode === 'scale') return old.length >= 2 ? old : [...old, p];
+      const last = old.at(-1); // toque repetido no mesmo lugar não vira parada de 0 km
+      return old.length >= 200 || (last && dist(last, p) * viewRef.current.k < 4) ? old : [...old, p];
+    });
   };
 
   const down = (e: React.PointerEvent) => {
@@ -289,7 +306,7 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   };
   const move = (e: React.PointerEvent) => {
     if (!ptrs.current.has(e.pointerId)) {
-      if ((mode === 'measure' || mode === 'scale') && pts.length === 1) { const n = toNorm(local(e)); setHover({ x: n.x * W, y: n.y * H }); }
+      if ((mode === 'measure' && trip === 'path' && pts.length > 0) || (mode === 'scale' && pts.length === 1)) { const n = toNorm(local(e)); setHover({ x: n.x * W, y: n.y * H }); }
       return;
     }
     const p = local(e); ptrs.current.set(e.pointerId, p);
@@ -313,7 +330,7 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
     if (!ptrs.current.delete(e.pointerId)) return;
     const g = gest.current;
     if (g && g.kind !== 'pinch' && !ptrs.current.size && !cancel) {
-      if (!g.moved) { if (g.kind === 'pan' && g.party && mode === 'view') showParty(); else click(local(e), g.pin); }
+      if (!g.moved) { if (g.kind === 'pan' && g.party && mode === 'view') showParty(); else click(local(e), g.pin, g.kind === 'pan' && g.party); }
       else if (g.kind === 'pin') props.onMovePin(g.pin.id, g.last.x, g.last.y);
     }
     if (ptrs.current.size === 1) { const [p] = [...ptrs.current.values()]; gest.current = { kind: 'pan', s: p, v: viewRef.current, moved: true }; }
@@ -334,12 +351,13 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
     else if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomAt(1.25); }
     else if (e.key === '-') { e.preventDefault(); zoomAt(0.8); }
     else if (e.key === '0') { e.preventDefault(); glide(); fit(); }
+    else if (e.key === 'Backspace' && mode === 'measure' && trip === 'path') { e.preventDefault(); setPts((l) => l.slice(0, -1)); }
     else if (e.key === 'Enter' && mode !== 'view') { e.preventDefault(); click({ x: size.w / 2, y: size.h / 2 }); } // na mira do centro
   };
 
   // régua
-  const a = pts[0]; const b = pts[1] ?? (pts.length === 1 ? hover : null);
-  const dpx = a && b ? dist(a, b) : 0;
+  const line = mode === 'measure' && trip === 'range' ? [] : pts;
+  const last = line.at(-1); const tip = last && hover ? hover : null; // trecho que segue o mouse, ainda não marcado
   const sc = map.scale;
   const measureText = (d: number) => (sc && sc.px > 0 ? `${fmtNum((d / sc.px) * sc.units)} ${sc.label}` : `${Math.round(d)} px`);
   const [units, setUnits] = useState(''); const [unitLabel, setUnitLabel] = useState('');
@@ -360,12 +378,21 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   const pickNames = (v: Names) => { setNames(v); localStorage.setItem('grimorio:map-names', v); };
   const pickJump = (v: boolean) => { setJump(v); localStorage.setItem('grimorio:map-click', v ? 'mental' : 'cartao'); };
 
+  // no computador o painel de Medir vai para a coluna ao lado: por cima, taparia o caminho
+  const beside = !fs && !isNarrow() ? props.panel : null;
+  const tripPanel = mode === 'measure' && W > 0 && (
+          <TripPanel docked={!beside} map={map} W={W} H={H} trip={trip} setTrip={setTrip} stops={pts} onUndo={() => setPts((l) => l.slice(0, -1))} onClear={() => setPts([])}
+            center={center} radius={radius} setRadius={setRadius} near={bare ? [] : pins.flatMap((p) => { const name = pinName(p, byId, maps); return name ? [{ id: p.id, name, at: { x: p.x * W, y: p.y * H } }] : []; })}
+            party={!!party} onFromParty={() => setPts([partyStop()])} onScale={() => setMode('scale')}
+            onMoveParty={() => { const end = pts.at(-1)!; const old = party; props.onParty({ x: end.x / W, y: end.y / H }); setPts([]); if (old) toast(`O grupo chegou${end.name ? ` a ${end.name}` : ' ao fim do caminho'}.`, 'ok', { label: 'Desfazer', run: () => props.onParty({ x: old.x, y: old.y }) }); }} />
+        );
+
   const strip: ReactNode = mode === 'pin' && placing
     ? <>Toque onde fica <strong>{placing.name}</strong>.{placing.left > 0 && ` ${placing.left === 1 ? 'Falta mais 1' : `Faltam mais ${placing.left}`}.`}</>
     : mode === 'party' ? <>Toque onde o grupo está agora.{props.partyAway && <> Hoje ele está em <strong>{props.partyAway.name}</strong>.</>}</>
     : mode === 'pin'
     ? (series ? <>Toque em cada lugar. {placed > 0 && <strong>{plural(placed, 'marcador posto', 'marcadores postos')}.</strong>}</> : 'Toque no lugar do mapa. Arraste um marcador para mudá-lo de lugar.')
-    : mode === 'measure' ? <>{pts.length === 1 ? 'Agora toque no destino.' : 'Toque em dois pontos para medir a distância.'}{!sc && ' Sem escala, a medida sai em pixels.'}</>
+    : mode === 'measure' ? (trip === 'range' ? 'Toque no centro do alcance e escolha o raio no painel.' : pts.length ? 'Toque no próximo ponto do caminho. Arraste para mover o mapa.' : 'Toque nos pontos do caminho, um por um.')
       : mode === 'scale' ? 'Toque nas duas pontas de um trecho de tamanho conhecido, como a régua desenhada no mapa.'
         : bare ? <><strong>{plural(nPins, 'marcador escondido', 'marcadores escondidos')}.</strong> Nada foi apagado.</>
           : nHidden ? <><strong>{pins.length} de {nPins} à mostra.</strong> Os outros estão só escondidos pelo filtro.</>
@@ -412,7 +439,6 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
         {mode === 'pin' && placing && series && <Btn size="sm" variant="ghost" onClick={props.onSkip}>Pular</Btn>}
         {mode === 'party' && props.partyAway && <Btn size="sm" onClick={props.onPartyAway}>Ir até lá</Btn>}
         {mode === 'pin' && !placing && <label className="check"><input type="checkbox" checked={series} onChange={(e) => { setSeries(e.target.checked); setPlaced(0); }} /> Colocar em sequência</label>}
-        {mode === 'measure' && !sc && <Btn size="sm" onClick={() => setMode('scale')}>Definir escala</Btn>}
         {mode === 'view' && !bare && nHidden > 0 && <Btn size="sm" onClick={() => props.onFilter(NO_FILTER)}>Mostrar tudo</Btn>}
         {mode === 'view' && bare && <Btn size="sm" onClick={() => setBare(false)}>Mostrar</Btn>}
         {mode !== 'view' && <Btn size="sm" variant={series && placed ? 'primary' : 'ghost'} icon={series && placed ? undefined : <X size={14} />} onClick={() => setMode('view')} title="Sair da ferramenta (Esc)">{series && placed ? 'Concluir' : 'Sair'}</Btn>}
@@ -438,16 +464,17 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
           <img src={image} alt="" draggable={false} onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
           {!bare && <PinLayer pins={pins} maps={maps} byId={byId} names={names} selected={selected ?? editing} fresh={fresh} drag={dragPos} />}
           {party && <PartyToken x={party.x} y={party.y} beside={!!under && !bare} sel={partyOpen} />}
-          {a && W > 0 && (
+          {W > 0 && (last || (mode === 'measure' && trip === 'range' && center && sc)) && (
             <svg className="atlas-ruler" width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden>
-              {b && <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} />}
-              <circle cx={a.x} cy={a.y} r={5 / view.k} />
-              {b && <circle cx={b.x} cy={b.y} r={5 / view.k} />}
+              {!last && center && sc && <><circle className="reach" cx={center.x} cy={center.y} r={(radius / sc.units) * sc.px} /><circle cx={center.x} cy={center.y} r={5 / view.k} /></>}
+              {line.length > 1 && <><polyline className="halo" points={line.map((p) => `${p.x},${p.y}`).join(' ')} /><polyline points={line.map((p) => `${p.x},${p.y}`).join(' ')} /></>}
+              {last && tip && <line x1={last.x} y1={last.y} x2={tip.x} y2={tip.y} />}
+              {line.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={(i === 0 || i === line.length - 1 ? 6 : 4) / view.k} />)}
             </svg>
           )}
-          {a && b && dpx > 0 && mode === 'measure' && (
-            <span className="atlas-measure" style={{ left: (a.x + b.x) / 2, top: (a.y + b.y) / 2 }}>{measureText(dpx)}</span>
-          )}
+          {mode === 'measure' && line.slice(1).map((p, i) => (dist(p, line[i]) * view.k > 74
+            ? <span key={i} className="atlas-measure" style={{ left: (p.x + line[i].x) / 2, top: (p.y + line[i].y) / 2 }}>{measureText(dist(p, line[i]))}</span> : null))}
+          {mode === 'measure' && last && tip && dist(last, tip) * view.k > 40 && <span className="atlas-measure is-tip" style={{ left: tip.x, top: tip.y }}>+ {measureText(dist(last, tip))}</span>}
         </div>
 
         <div className="atlas-zoombar" role="group" aria-label="Zoom">
@@ -457,6 +484,8 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
           <Btn size="sm" variant="ghost" icon={fs ? <Minimize size={16} /> : <Maximize size={16} />} onClick={toggleFs}
             aria-label={fs ? 'Sair da tela cheia' : 'Tela cheia'} title={fs ? 'Sair da tela cheia' : 'Tela cheia'} />
         </div>
+
+        {!beside && tripPanel}
 
         {mode === 'scale' && pts.length === 2 && (
           <form className="atlas-scale-form" onSubmit={saveScale}>
@@ -471,6 +500,7 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
         {sel && !dragPos && W > 0 && <PinCard key={sel.id} p={sel} maps={maps} onAct={(x) => props.onAct(sel, x)} onKnown={(k) => props.onKnown(sel.id, k)} partyHere={under?.id === sel.id} />}
         {partyOpen && party && !sel && <PartyCard place={under ? pinName(under, byId, maps) : ''} onMove={() => setMode('party')} onRemove={() => { setPartyOpen(false); props.onParty(null); }} onClose={() => setPartyOpen(false)} />}
       </div>
+      {beside && tripPanel && createPortal(tripPanel, beside)}
     </div>
   );
 });

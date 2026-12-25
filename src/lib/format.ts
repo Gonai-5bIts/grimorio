@@ -21,6 +21,9 @@ export function showDay(day: string, opts: Intl.DateTimeFormatOptions): string {
   return Number.isNaN(d.getTime()) ? 'sem data' : d.toLocaleDateString('pt-BR', opts);
 }
 
+/** Número curto para medidas: menos casas quanto maior. */
+export const fmtNum = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: n < 10 ? 2 : n < 100 ? 1 : 0 });
+
 /** "1 item", "3 itens". */
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 

@@ -12,6 +12,7 @@ import { localDay } from '../lib/format';
 import { aiGuide } from '../lib/ai-guide';
 import { parseLoose } from '../lib/loose-json';
 import { norm } from '../lib/search';
+import { cleanTravel } from '../lib/travel';
 import { cleanKnown, cleanLook, cleanStyles, isHex } from '../lib/pins';
 import { repairFile, type ImportNote } from './repair';
 import { describeMindMap, isColumnTable, layoutMindMap, pairKey, placeMissing } from '../lib/mindmap';
@@ -193,6 +194,7 @@ export function validateExport(input: unknown): CampaignExport {
   });
   const c = v.campaign;
   const party = isObj(c.party) && mids.has(c.party.mapId) ? { mapId: c.party.mapId as Id, x: unit(c.party.x), y: unit(c.party.y) } : null;
+  const travel = cleanTravel(c.travel, uid);
   const coverImage = safeImage(c.coverImage);
   const cover = isObj(c.cover) && (c.cover.kind === 'stars' || (c.cover.kind === 'map' && mids.has(c.cover.mapId)) || (c.cover.kind === 'image' && coverImage))
     ? { kind: c.cover.kind, ...(c.cover.kind === 'map' ? { mapId: c.cover.mapId as Id } : {}), x: unit(num(c.cover.x, 0.5)), y: unit(num(c.cover.y, 0.5)) } as CampaignCover : null;
@@ -202,7 +204,7 @@ export function validateExport(input: unknown): CampaignExport {
       .filter((t: unknown): t is Record<string, any> => isObj(t) && typeof t.id === 'string')
       .map((t: Record<string, any>) => ({ id: t.id, label: str(t.label, 'relacionado a'), color: color(t.color) })),
     ...(cleanStyles(c.pinStyles, uid).length ? { pinStyles: cleanStyles(c.pinStyles, uid) } : {}),
-    ...(party ? { party } : {}),
+    ...(party ? { party } : {}), ...(travel ? { travel } : {}),
     ...(cover ? { cover } : {}), ...(cover?.kind === 'image' ? { coverImage } : {}),
     createdAt: num(c.createdAt, now), updatedAt: num(c.updatedAt, now),
   };

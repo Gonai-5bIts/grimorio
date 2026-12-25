@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import {
-  BookOpen, ChevronDown, Ear, Eye, ListPlus, LocateFixed, Map as MapIcon, MapPinPlus, Network, Palette, Ruler, RulerDimensionLine, Users, X, type LucideIcon,
+  BookOpen, ChevronDown, Circle, Ear, Eye, ListPlus, LocateFixed, Map as MapIcon, MapPinPlus, Network, Palette, Ruler, RulerDimensionLine, Users, X, type LucideIcon,
 } from 'lucide-react';
 import { Btn } from './ui';
 
@@ -33,9 +33,12 @@ const ITEMS: Item[] = [
   { icon: Palette, title: 'Mudar a aparência',
     does: 'Formato, ícone, número, foto da ficha, cor e tamanho. Comece por um modelo pronto e salve os seus.',
     when: 'você quer reconhecer masmorras, tavernas e portos sem ler os nomes, ou numerar as salas de uma masmorra.' },
-  { icon: Ruler, title: 'Medir', go: 'measure', goLabel: 'Medir agora',
-    does: 'Mostra a distância entre dois pontos do mapa.',
+  { icon: Ruler, title: 'Medir um caminho', go: 'measure', goLabel: 'Medir agora',
+    does: 'Toque em cada curva ou parada: o mapa soma a distância e diz quanto tempo leva a pé, a cavalo ou no ritmo que você criar. No fim, dá para levar o grupo até lá.',
     when: 'alguém pergunta se dá para chegar às minas antes do anoitecer.' },
+  { icon: Circle, title: 'Ver o alcance', go: 'measure', goLabel: 'Abrir Medir',
+    does: 'Em Medir, escolha Alcance e toque num ponto. Um círculo mostra tudo que fica até certa distância, com a lista do que há dentro e o tempo até cada lugar.',
+    when: 'o ladrão fugiu há meio dia e o grupo quer saber até onde ele pode ter chegado.' },
   { icon: RulerDimensionLine, title: 'Definir escala', go: 'scale', goLabel: 'Definir agora',
     does: 'Ensina ao mapa quanto vale um trecho, para a medida sair em km, léguas ou metros. Basta fazer uma vez.',
     when: 'o mapa tem uma régua desenhada ou você sabe a distância entre duas cidades.' },

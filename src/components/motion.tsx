@@ -152,6 +152,25 @@ export function Segmented({ label, className = '', children }: { label: string; 
   return <div ref={ref} className={`segmented ${className}`} role="group" aria-label={label}>{children}</div>;
 }
 
+/** Controle deslizante com balão: mostra o valor e balança para o lado do arrasto. */
+export function Slider({ label, min, max, step, value, text, onChange }: { label: string; min: number; max: number; step: number; value: number; text: string; onChange: (v: number) => void }) {
+  const box = useRef<HTMLDivElement>(null); const last = useRef(value); const timer = useRef(0);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const pct = max > min ? ((value - min) / (max - min)) * 100 : 0;
+  const slide = (v: number) => {
+    const push = ((v - last.current) / (max - min || 1)) * 900; last.current = v;
+    box.current?.style.setProperty('--tilt', `${Math.max(-24, Math.min(24, -push))}deg`);
+    clearTimeout(timer.current); timer.current = window.setTimeout(() => box.current?.style.setProperty('--tilt', '0deg'), 90);
+    onChange(v);
+  };
+  return (
+    <div ref={box} className="slider" style={{ '--at': pct / 100 } as React.CSSProperties}>
+      <output className="slider-bubble" aria-hidden>{text}</output>
+      <input type="range" min={min} max={max} step={step} value={value} aria-label={label} aria-valuetext={text} onChange={(e) => slide(Number(e.target.value))} />
+    </div>
+  );
+}
+
 /** Carregando: linhas de caderno sendo escritas. O conteúdo depois entra com `.reveal`. */
 export function Loading({ label }: { label: string }) {
   return (

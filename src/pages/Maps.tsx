@@ -13,7 +13,7 @@ import { KINDS } from '../lib/kinds';
 import { go, href, useRoute } from '../lib/router';
 import { useUI } from '../lib/store';
 import { save, saved, settled } from '../lib/save';
-import { plural } from '../lib/format';
+import { fmtNum, plural } from '../lib/format';
 import { newStep } from '../lib/history';
 import { shrinkImage } from '../lib/image';
 import { isNarrow } from '../lib/device';
@@ -21,7 +21,7 @@ import { cleanLook, colorFor, DEFAULT_BRUSH, isFiltering, isHex, nextText, NO_FI
 import { norm } from '../lib/search';
 import { AutoText, Btn, Empty, SelectField } from '../components/ui';
 import { HoldBtn } from '../components/motion';
-import { MapViewer, PARTY, fmtNum, type MapMode, type MapViewerHandle } from '../components/MapViewer';
+import { MapViewer, PARTY, type MapMode, type MapViewerHandle } from '../components/MapViewer';
 import { MapHelp } from '../components/MapHelp';
 import { Menu } from '../components/Menu';
 import { OffMap } from '../components/OffMap';
@@ -210,6 +210,8 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
   const [edit, setEdit] = useState<{ id: Id; start: 'ligar' | 'criar' | null } | null>(null);
   const [goTo, setGoTo] = useState<{ id: Id } | null>(null);
   const [help, setHelp] = useState(() => !isNarrow() && localStorage.getItem('grimorio:map-help') !== '1');
+  const [measuring, setMeasuring] = useState(false); // Medir usa a coluna ao lado do mapa
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const [sheet, setSheet] = useState(false); // tela estreita: a lateral vira uma folha
   const [brush, setBrushRaw] = useState<Brush>(() => readBrush(d.campaign.id));
   const setBrush = (b: Brush) => { setBrushRaw(b); try { localStorage.setItem(brushKey(d.campaign.id), JSON.stringify(b)); } catch { /* sem espaço: vale só agora */ } };
@@ -243,7 +245,12 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
       const r = await shrinkMap(file);
       // a escala está em px da imagem: acompanha a mudança de tamanho
       const scale = m.scale && m.imageW ? { ...m.scale, px: (m.scale.px * r.w) / m.imageW } : m.scale;
-      if (await up({ image: r.data, imageW: r.w, imageH: r.h, scale })) toast(image ? 'Imagem trocada.' : 'Imagem adicionada.');
+      if (await up({ image: r.data, imageW: r.w, imageH: r.h, scale })) {
+        // outra proporção: é outro desenho, ou um recorte. A régua antiga pode não valer mais
+        const other = !!m.scale && m.imageW > 0 && m.imageH > 0 && Math.abs((r.w / r.h) / (m.imageW / m.imageH) - 1) > 0.02;
+        if (other) toast('Imagem trocada. Ela tem outra proporção: confira a escala e o lugar dos marcadores.', 'info', { label: 'Refazer a escala', run: () => viewer.current?.setMode('scale') });
+        else toast(image ? 'Imagem trocada.' : 'Imagem adicionada.');
+      }
     } catch (err) { toast(err instanceof Error ? err.message : 'Falha ao ler a imagem.', 'error'); }
     finally { setBusy(false); }
   };
@@ -402,8 +409,8 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
               ref={viewer} map={m} image={image} maps={maps} selected={selected} onSelect={(id) => { setSelected(id); if (id) { setEdit(null); setSheet(false); } }}
               editing={editingPin?.id ?? null} fresh={fresh} goTo={goTo} brush={brush} autoBrush={DEFAULT_BRUSH} onBrush={setBrush}
               onAddPin={addPin} onMovePin={(id, x, y) => setPin(id, { x, y })} onAct={act} onSaveScale={(scale) => up({ scale })} onEsc={closeSide}
-              helpOn={help && !editingPin} onHelp={() => { setSelected(null); setSheet(false); if (help && !editingPin) closeHelp(); else { setEdit(null); setHelp(true); } }}
-              onMode={(x) => { if (x !== 'pin') setQueue([]); }} placing={queue.length ? { name: d.byId.get(queue[0])?.name ?? '…', left: queue.length - 1 } : null} onSkip={next}
+              helpOn={help && !editingPin} onHelp={() => { if (measuring) viewer.current?.setMode('view'); setSelected(null); setSheet(false); if (help && !editingPin) closeHelp(); else { setEdit(null); setHelp(true); } }}
+              onMode={(x) => { if (x !== 'pin') setQueue([]); setMeasuring(x === 'measure' && !isNarrow()); if (x === 'measure') setEdit(null); }} panel={slot} placing={queue.length ? { name: d.byId.get(queue[0])?.name ?? '…', left: queue.length - 1 } : null} onSkip={next}
               filter={filter} onFilter={setFilter} onKnown={(id, known) => setPin(id, { known })}
               party={partyMap?.id === m.id ? d.campaign.party! : null} partyAway={partyMap && partyMap.id !== m.id ? partyMap : null} onParty={setParty}
               onPartyAway={() => { if (!partyMap) return; if (partyMap.id === m.id) setGoTo({ id: PARTY }); else { leaveFs(); go(d.campaign.id, 'mapas', partyMap.id, { grupo: '1' }); } }}
@@ -416,7 +423,7 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
         </section>
 
         <aside ref={side} className={`atlas-side ${editingPin || help || sheet ? 'open' : ''}`} aria-label="Detalhes do mapa">
-          {editingPin ? (
+          {measuring && image ? <div ref={setSlot} className="trip-slot" /> : editingPin ? (
             <PinEditor key={editingPin.id} p={editingPin} m={m} maps={maps} start={edit!.start} fresh={fresh === editingPin.id}
               onChange={(patch) => setPin(editingPin.id, patch)}
               onLook={(color, look) => up((c) => ({ pins: c.pins.map((p) => (p.id === editingPin.id ? { ...p, color: color ?? p.color, look: cleanLook(look(p.look ?? {})) } : p)) }))}

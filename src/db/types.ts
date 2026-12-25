@@ -40,9 +40,14 @@ export interface Campaign {
   pinStyles?: PinStyle[]; // modelos de marcador salvos pelo mestre
   cover?: CampaignCover | null; // capa na tela inicial; sem isto, o app escolhe
   party?: PartySpot | null; // onde o grupo está agora: um lugar só na campanha
+  travel?: Travel; // ritmos de viagem; sem isto, os de fábrica (lib/travel.ts)
   createdAt: number;
   updatedAt: number;
 }
+
+/** Ritmo de viagem: `speed` é quanto se anda numa hora, em `unit`. */
+export interface Pace { id: Id; name: string; speed: number; unit: string }
+export interface Travel { hours: number; paces: Pace[] } // hours: horas de viagem num dia
 
 /** Capa do cartão na tela inicial. A imagem enviada mora na tabela images, com o id da campanha. */
 export interface CampaignCover {
