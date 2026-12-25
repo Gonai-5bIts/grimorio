@@ -30,6 +30,22 @@ const problem = (status: string, name: string, error: string) =>
     : status === 'lost' ? `A pasta "${name}" não foi encontrada. Ela pode ter mudado de lugar ou estar num pendrive desconectado.`
       : `A última cópia automática não foi gravada. ${error}`;
 
+const HowItWorks = ({ on }: { on: boolean }) => (
+  <details className="how">
+    <summary>Como funciona</summary>
+    <dl>
+      <dt>O que é copiado</dt><dd>Tudo de cada campanha: fichas, imagens, mapas, sessões e também os segredos do mestre. Não use uma pasta que os jogadores enxergam.</dd>
+      <dt>Quando</dt><dd>Na hora em que você escolhe a pasta. Depois, a campanha aberta é copiada a cada 5 minutos se algo mudou, e quando você troca de aba.</dd>
+      <dt>Quantas cópias ficam</dt><dd>Uma por dia, as {KEEP_DAYS} últimas de cada campanha. Se você apagar algo sem querer hoje, a cópia de ontem ainda tem.</dd>
+      <dt>Como recuperar</dt><dd>Toque em Importar arquivo, abra a pasta "{COPIES_DIR}" e escolha a campanha e o dia. Ela entra como campanha nova, sem mexer nas outras.</dd>
+      <dt>Se o navegador pedir a pasta de novo</dt><dd>É uma proteção dele. Aparece uma faixa no topo com o botão Liberar a pasta. Se houver a opção de permitir em todas as visitas, escolha essa.</dd>
+      {on && <><dt>Copiar agora</dt><dd>Copia todas as campanhas neste momento, sem esperar.</dd>
+        <dt>Trocar pasta</dt><dd>Passa a copiar para outro lugar. O que já está na pasta antiga continua lá.</dd>
+        <dt>Desligar</dt><dd>Para de copiar. Nenhum arquivo é apagado.</dd></>}
+    </dl>
+  </details>
+);
+
 /** Configurações: ligar, ver quando copiou e desligar. */
 export function FolderPanel({ campaignId }: { campaignId: Id }) {
   const { status, name, error, at } = useFolder();
@@ -57,7 +73,6 @@ export function FolderPanel({ campaignId }: { campaignId: Id }) {
         <>
           {bad ? <p className="folder-bad" role="status"><AlertTriangle size={16} /> {problem(status, name, error)}</p>
             : <p>Copiando para <strong>{name} › {COPIES_DIR}</strong>.{last ? <span className="muted"> Última cópia desta campanha: {new Date(last).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}.</span> : null}</p>}
-          <p className="muted small">Copia a cada 5 minutos, se algo mudou, e ao trocar de aba. Guarda um arquivo por dia, os {KEEP_DAYS} últimos de cada campanha. Para recuperar, use Importar arquivo e escolha o dia. As cópias incluem os segredos do mestre: cuidado ao compartilhar a pasta.</p>
           <div className="row gap wrap">
             {status === 'ask' ? <Btn variant="primary" icon={<FolderCheck size={16} />} disabled={a.busy} onClick={a.resume}>Liberar a pasta</Btn>
               : <ProgressBtn icon={<Save size={16} />} doneLabel="Copiado" run={async () => { if (!(await copyNow())) throw new Error('Não deu para copiar agora.'); }}>Copiar agora</ProgressBtn>}
@@ -66,6 +81,7 @@ export function FolderPanel({ campaignId }: { campaignId: Id }) {
           </div>
         </>
       )}
+      <HowItWorks on={status !== 'off' && status !== 'loading'} />
     </section>
   );
 }

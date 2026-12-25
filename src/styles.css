@@ -34,6 +34,7 @@
   --serif: 'Literata Variable', Georgia, serif;
   --sans: 'IBM Plex Sans', system-ui, sans-serif;
   --ease: cubic-bezier(.2, .7, .2, 1);
+  --press-tint: color-mix(in srgb, var(--text) 11%, transparent);
   --spring: cubic-bezier(.3, 1.8, .45, 1);
   --spring-soft: cubic-bezier(.3, 1.35, .5, 1);
   --sidebar: 232px;
@@ -119,11 +120,16 @@ code, kbd { font-family: ui-monospace, Consolas, monospace; font-size: .82em; ba
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   border: 1px solid transparent; border-radius: var(--radius-sm); cursor: pointer; white-space: nowrap;
   translate: var(--mx, 0px) var(--my, 0px);
-  transition: background .15s var(--ease), border-color .15s var(--ease), color .15s,
-    translate .3s var(--ease), scale var(--press-t, .55s) var(--press-c, var(--spring));
+  transition: background .15s var(--ease), border-color .15s var(--ease), color .15s, box-shadow .45s var(--ease),
+    translate .3s var(--ease), scale .2s var(--ease);
 }
-/* botão elástico: afunda rápido e volta quicando */
-.btn:active:not(:disabled) { scale: .92; --press-t: .07s; --press-c: ease-out; }
+/* elástico só no que é importante ou pede atenção: o botão principal e o que apaga. Afunda rápido e volta quicando */
+.btn-primary, .btn-danger, .hold-btn { transition: background .15s var(--ease), border-color .15s var(--ease), color .15s, translate .3s var(--ease), scale var(--press-t, .55s) var(--press-c, var(--spring)); }
+:is(.btn-primary, .btn-danger, .hold-btn):active:not(:disabled) { scale: .92; --press-t: .07s; --press-c: ease-out; }
+/* os outros respondem baixinho: escurecem na hora, assentam um pouco e a cor se apaga devagar */
+.btn:not(.btn-primary, .btn-danger, .hold-btn):active:not(:disabled) { scale: .98; box-shadow: inset 0 0 0 60px var(--press-tint); transition-duration: .15s, .15s, .15s, 0s, .3s, .06s; }
+:is(.nav-item, .campaign-switch, .link-row, .tree-row, .quick-hit, .status-btn, .scene-remove, .session-card, .chip-btn, .quick-btn, .segmented button,
+  .atlas-pin-row, .atlas-entity, .atlas-dock-x, .look-toggle, .style-chip, .shape-btn, .known-btn, .icon-grid button, .map-help-list button):active { box-shadow: inset 0 0 0 200px var(--press-tint); }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 .btn-md { height: 36px; padding: 0 14px; font-size: .9rem; }
 .btn-sm { height: 30px; padding: 0 10px; font-size: .82rem; }
@@ -634,6 +640,10 @@ select.input { cursor: pointer; }
   border-radius: var(--radius); animation: rise .2s var(--ease);
 }
 .export-reminder > svg { color: var(--accent); flex: none; }
+.how summary { cursor: pointer; width: fit-content; padding: 6px 0; font-size: .88rem; color: var(--accent); }
+.how dl { margin: 4px 0 0; font-size: .88rem; max-width: 70ch; }
+.how dt { font-weight: 600; margin-top: 10px; }
+.how dd { margin: 2px 0 0; color: var(--text-2); }
 .folder-bad { display: flex; gap: 8px; margin: 0; }
 .folder-bad > svg { flex: none; margin-top: 3px; color: var(--accent); }
 
