@@ -43,8 +43,8 @@ export function CampaignCard({ g, i }: { g: Glance; i: number }) {
             {cover && <img src={cover} alt="" className="ccard-map" />}
           </span>
           <span className="ccard-text">
-            <h2>{c.name}</h2>
-            {c.system && <span className="muted small">{c.system}</span>}
+            <h3>{c.name}</h3>
+            {c.system && <span className="muted small truncate" title={c.system}>{c.system}</span>}
             <p className="clamp2">{c.description || <span className="muted">Sem premissa.</span>}</p>
             <span className="muted small">{plural(g.count, 'elemento', 'elementos')}, editada {relTime(c.updatedAt)}</span>
           </span>
@@ -57,7 +57,9 @@ export function CampaignCard({ g, i }: { g: Glance; i: number }) {
             hint="Segure para excluir a campanha inteira deste navegador. Um arquivo JSON com tudo é baixado antes, por segurança."
             onConfirm={async () => {
               await downloadCampaign(c.id, `${slug(c.name)}-antes-de-excluir.json`);
-              if (await saved(() => deleteCampaign(c.id))) toast('Campanha excluída. A cópia em JSON foi baixada.', 'info');
+              if (!(await saved(() => deleteCampaign(c.id)))) return;
+              toast('Campanha excluída. A cópia em JSON foi baixada.', 'info');
+              document.getElementById('campanhas')?.focus({ preventScroll: true }); // o cartão sumiu: o teclado não pode ficar perdido
             }} />
         </div>
       </div>

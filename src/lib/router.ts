@@ -21,6 +21,12 @@ let current = parse();
 const subs = new Set<() => void>();
 window.addEventListener('hashchange', () => { current = parse(); subs.forEach((f) => f()); });
 
+/** Tira o que vem depois do "?" sem criar um passo no histórico. */
+export function dropQuery() {
+  history.replaceState(null, '', location.hash.split('?')[0]);
+  current = parse(); subs.forEach((f) => f());
+}
+
 export const useRoute = () =>
   useSyncExternalStore((cb) => { subs.add(cb); return () => subs.delete(cb); }, () => current);
 

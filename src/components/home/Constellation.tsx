@@ -73,7 +73,10 @@ function draw(g: CanvasRenderingContext2D, sky: Sky, order: number[], p: Paint, 
   });
   // nomes: o ponto sob o mouse e os mais ligados, sem um cobrir o outro
   if (f.labels || f.hot >= 0) {
-    const boxes: [number, number, number, number][] = [];
+    type Box = [number, number, number, number];
+    const boxes: Box[] = [];
+    const hit = (b: Box, c: Box) => b[0] < c[2] && b[2] > c[0] && b[1] < c[3] && b[3] > c[1];
+    const max = sky.stars.length > 24 ? 22 : 34;
     const list = f.hot >= 0 ? [f.hot] : sky.stars.map((_, i) => i).slice(0, f.labels);
     g.textBaseline = 'middle';
     for (const i of list) {
@@ -81,14 +84,19 @@ function draw(g: CanvasRenderingContext2D, sky: Sky, order: number[], p: Paint, 
       if (!show) continue;
       const hot = i === f.hot;
       g.font = `${hot ? 600 : 500} ${hot ? 16 : 13}px ${p.serif}`;
-      const raw = sky.stars[i].name || 'Sem nome'; const name = raw.length > 34 ? `${raw.slice(0, 33)}…` : raw;
+      const raw = sky.stars[i].name || 'Sem nome'; const name = !hot && raw.length > max ? `${raw.slice(0, max - 1).trimEnd()}…` : raw.length > 60 ? `${raw.slice(0, 59)}…` : raw;
       const w = g.measureText(name).width; const q = at[i];
-      const x = q.x + q.r + 9 + w > f.w - 8 ? q.x - q.r - 9 - w : q.x + q.r + 9;
-      const box: [number, number, number, number] = [x - 4, q.y - 11, x + w + 4, q.y + 11];
-      if (!hot && boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
-      boxes.push(box);
-      g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = p.bg; g.globalAlpha = 0.85 * show; g.strokeText(name, x, q.y);
-      g.fillStyle = p.text; g.globalAlpha = (hot ? 1 : 0.74) * show; g.fillText(name, x, q.y);
+      const right = q.x + q.r + 9; const left = q.x - q.r - 9 - w; const gap = q.r + 14;
+      const spots: [number, number][] = [[right, q.y], [left, q.y], [q.x - w / 2, q.y + gap], [q.x - w / 2, q.y - gap]];
+      const boxAt = ([bx, by]: [number, number]): Box => [bx - 4, by - 10, bx + w + 4, by + 10];
+      const inside = (b: Box) => b[0] >= Math.min(ax, q.x) - 30 && b[2] <= f.w - 8;
+      // cabe sem cobrir outro nome nem outro ponto? se não couber em lado nenhum, fica sem nome (o mouse mostra)
+      const free = (s: [number, number]) => { const b = boxAt(s); return inside(b) && !boxes.some((c) => hit(b, c)) && !at.some((o, j) => j !== i && o.x > b[0] - o.r && o.x < b[2] + o.r && o.y > b[1] - o.r && o.y < b[3] + o.r); };
+      const spot = hot ? (right + w > f.w - 8 ? spots[1] : spots[0]) : spots.find(free);
+      if (!spot) continue;
+      const [x, y] = spot; boxes.push(boxAt(spot));
+      g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = p.bg; g.globalAlpha = 0.85 * show; g.strokeText(name, x, y);
+      g.fillStyle = p.text; g.globalAlpha = (hot ? 1 : 0.74) * show; g.fillText(name, x, y);
     }
   }
   g.globalAlpha = 1;
@@ -119,19 +127,20 @@ export function SkyCover({ sky }: { sky: Sky }) {
 }
 
 /** A constelação viva do destaque. Tudo o que ela mostra também existe na biblioteca: para leitor de tela é enfeite. */
-export function Constellation({ sky, onPick }: { sky: Sky; onPick: (i: number) => void }) {
+export function Constellation({ id, sky, onPick }: { id: string; sky: Sky; onPick: (i: number) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const theme = useLook((s) => s.theme); const motion = useLook((s) => s.motion);
   const pick = useRef(onPick); pick.current = onPick;
-  const drawn = useRef(''); // já se desenhou para esta campanha? editar o tema não repete a entrada
-  const who = sky.stars.map((s) => s.id).join();
+  /** sobrevive a uma mudança nos dados ou no tema: a entrada é uma só por campanha, e o movimento segue de onde estava */
+  const life = useRef({ id: '', progress: 0, time: 0, mx: 0, my: 0 });
   useEffect(() => {
     const c = ref.current!; const box = c.parentElement!; const g = c.getContext('2d')!;
     const paint = readPaint(sky, theme === 'dark'); const order = drawOrder(sky);
     const alive = motion === 'full';
-    const intro = alive && drawn.current !== who;
-    let progress = intro ? 0 : 1; let time = 0; let last = 0; let raf = 0; let hot = -1;
-    let tx = 0; let ty = 0; let mx = 0; let my = 0; let px = -1; let py = -1;
+    if (life.current.id !== id) life.current = { id, progress: 0, time: 0, mx: 0, my: 0 };
+    const now0 = life.current; if (!alive) Object.assign(now0, { progress: 1, mx: 0, my: 0 });
+    let { progress, time, mx, my } = now0; let last = 0; let raf = 0; let hot = -1;
+    let tx = mx; let ty = my; let px = -1; let py = -1;
     let visible = true; let size: [number, number] = [0, 0]; let at: Placed[] = [];
     const paintNow = () => {
       const [w, h] = size; if (!w || !h) return;
@@ -146,8 +155,9 @@ export function Constellation({ sky, onPick }: { sky: Sky; onPick: (i: number) =
       const dt = last ? Math.min(60, now - last) : 16;
       if (last && dt < 15) { raf = requestAnimationFrame(tick); return; } // tela de 144 Hz não precisa de 144 quadros disto
       last = now; time += dt;
-      if (progress < 1) { progress = Math.min(1, progress + dt / INTRO); if (progress === 1) drawn.current = who; }
+      if (progress < 1) { progress = Math.min(1, progress + dt / INTRO); }
       const k = 1 - Math.exp(-dt / 220); mx += (tx - mx) * k; my += (ty - my) * k;
+      Object.assign(now0, { progress, time, mx, my });
       paintNow(); find();
       if (running()) raf = requestAnimationFrame(tick); else last = 0;
     };
@@ -183,6 +193,6 @@ export function Constellation({ sky, onPick }: { sky: Sky; onPick: (i: number) =
       box.removeEventListener('pointermove', move); box.removeEventListener('pointerleave', leave); box.removeEventListener('click', click);
       window.removeEventListener('focus', wake); document.removeEventListener('visibilitychange', wake);
     };
-  }, [sky, who, theme, motion]);
+  }, [id, sky, theme, motion]);
   return <canvas ref={ref} className="constellation" aria-hidden />;
 }

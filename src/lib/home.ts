@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/db';
 import type { Campaign, Entity, Id, Relationship, Session } from '../db/types';
+import { KINDS } from './kinds';
 import { buildSky, type Sky } from './stars';
 
 /** O que a tela inicial precisa saber de cada campanha, sem abrir nenhuma. */
@@ -21,22 +22,43 @@ const group = <T extends { campaignId: Id }>(rows: T[]) => {
   return m;
 };
 
+/** O céu só é refeito quando muda o que ele desenha: com muitas campanhas, refazer todos a cada gravação travaria a tela. */
+const skies = new Map<Id, { sign: string; sky: Sky }>();
+function skyOf(id: Id, list: Entity[], rels: Relationship[]): Sky {
+  const sign = JSON.stringify([
+    list.map((e) => [e.id, e.name, e.kind, e.parentId, e.favorite, ...(KINDS[e.kind]?.fields ?? []).filter((f) => f.ref).map((f) => e.fields?.[f.key])]),
+    rels.map((r) => [r.sourceId, r.targetId]),
+  ]);
+  const old = skies.get(id);
+  if (old?.sign === sign) return old.sky;
+  const sky = buildSky(list, rels, 70);
+  skies.set(id, { sign, sky });
+  return sky;
+}
+
 export function useGlances(): Glance[] | undefined {
   const campaigns = useLiveQuery(() => db.campaigns.orderBy('updatedAt').reverse().toArray(), []);
   const entities = useLiveQuery(async () => group<Entity>(await db.entities.toArray()), []);
   const rels = useLiveQuery(async () => group<Relationship>(await db.relationships.toArray()), []);
   const sessions = useLiveQuery(async () => group<Session>(await db.sessions.toArray()), []);
   const maps = useLiveQuery(async () => group(await db.maps.toArray()), []);
+  const pictures = useLiveQuery(async () => new Set(await db.mapImages.toCollection().primaryKeys()), []); // só os ids: as imagens são pesadas
+  const drawn = useMemo(() => {
+    if (!campaigns || !entities || !rels) return undefined;
+    const ids = new Set(campaigns.map((c) => c.id));
+    for (const id of skies.keys()) if (!ids.has(id)) skies.delete(id);
+    return new Map(campaigns.map((c) => [c.id, skyOf(c.id, entities.get(c.id) ?? [], rels.get(c.id) ?? [])]));
+  }, [campaigns, entities, rels]);
   return useMemo(() => {
-    if (!campaigns || !entities || !rels || !sessions || !maps) return undefined;
+    if (!campaigns || !entities || !drawn || !sessions || !maps || !pictures) return undefined;
     return campaigns.map((campaign) => {
       const list = entities.get(campaign.id) ?? [];
-      const sky = buildSky(list, rels.get(campaign.id) ?? [], 70);
+      const sky = drawn.get(campaign.id)!;
       const next = (sessions.get(campaign.id) ?? []).filter((s) => s.status === 'planned').sort((a, b) => a.number - b.number)[0];
-      const map = (maps.get(campaign.id) ?? []).sort((a, b) => a.createdAt - b.createdAt)[0]; // o primeiro costuma ser o do mundo
+      const map = (maps.get(campaign.id) ?? []).filter((m) => pictures.has(m.id)).sort((a, b) => a.createdAt - b.createdAt)[0]; // o primeiro costuma ser o do mundo
       return { campaign, count: list.length, links: sky.links.length, sky, next, cover: map && { id: map.id, at: map.updatedAt } };
     });
-  }, [campaigns, entities, rels, sessions, maps]);
+  }, [campaigns, entities, drawn, sessions, maps, pictures]);
 }
 
 /** A última campanha aberta; se ela não existe mais, a editada por último. */

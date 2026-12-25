@@ -1,7 +1,7 @@
 /* ---------- tela inicial ---------- */
 /* A cena: uma mesa à noite (escuro) ou um caderno aberto (claro), com a campanha desenhada como carta celeste. */
-:root { --candle: color-mix(in srgb, #2c4a8f 9%, transparent); --candle-core: color-mix(in srgb, #2c4a8f 6%, transparent); --hero-wash: #e4e7da; }
-:root[data-theme='dark'] { --candle: color-mix(in srgb, #ffb45e 11%, transparent); --candle-core: color-mix(in srgb, #ffd9a0 9%, transparent); --hero-wash: #0c111d; }
+:root { --candle: color-mix(in srgb, #2c4a8f 5%, transparent); --candle-core: color-mix(in srgb, #2c4a8f 10%, transparent); --hero-wash: #e4e7da; }
+:root[data-theme='dark'] { --candle: color-mix(in srgb, #ffb45e 8%, transparent); --candle-core: color-mix(in srgb, #ffc27a 15%, transparent); --hero-wash: #0c111d; }
 
 .home { position: relative; min-height: 100%; isolation: isolate; overflow-x: clip; }
 .home > :not(.candle-box, .modal-scrim) { position: relative; z-index: 1; }
@@ -18,7 +18,7 @@
 .candle.is-lit { opacity: 1; }
 .candle i {
   position: absolute; width: 1100px; height: 1100px; left: -550px; top: -550px; border-radius: 50%;
-  background: radial-gradient(closest-side, var(--candle-core), var(--candle) 28%, transparent);
+  background: radial-gradient(closest-side, var(--candle-core), var(--candle) 38%, color-mix(in srgb, var(--candle) 35%, transparent) 68%, transparent);
   animation: flame 5.2s ease-in-out infinite;
 }
 .candle.is-resting i { animation-play-state: paused; }
@@ -27,7 +27,7 @@
 @keyframes flame { 0%, 100% { opacity: 1; scale: 1; } 18% { opacity: .9; scale: .985; } 31% { opacity: .98; } 47% { opacity: .86; scale: 1.012; } 70% { opacity: 1; scale: .995; } 84% { opacity: .92; } }
 
 /* destaque */
-.hero { min-height: clamp(400px, 56vh, 620px); display: flex; align-items: center; overflow: hidden; }
+.hero { position: relative; min-height: clamp(400px, 56vh, 620px); display: flex; align-items: center; overflow: hidden; }
 .constellation { position: absolute; inset: 0; width: 100%; height: 100%; animation: fade .6s var(--ease); mask-image: linear-gradient(#000 82%, transparent); } /* o céu se desfaz na página, sem uma borda */
 .hero-text { position: relative; z-index: 1; width: min(560px, 46%); margin-left: clamp(16px, 4vw, 56px); padding: 24px 0 56px; }
 .hero-text > * { animation: rise .55s var(--ease) backwards; animation-delay: calc(var(--n, 0) * 70ms); }
@@ -39,7 +39,7 @@
 .hero-next strong { color: var(--text); font-weight: 600; }
 .hero-go { margin-top: 24px; }
 .hero-go .btn { height: 42px; padding: 0 18px; font-size: .95rem; }
-.hero-legend { position: absolute; z-index: 1; right: clamp(16px, 4vw, 56px); bottom: 22px; font-size: .82rem; color: var(--muted); max-width: 46ch; text-align: right; pointer-events: none; animation: fade .6s 1.4s var(--ease) backwards; }
+.hero-legend { position: absolute; z-index: 1; right: clamp(16px, 4vw, 56px); bottom: 22px; font-size: .82rem; color: var(--muted); max-width: 64ch; text-wrap: balance; text-align: right; pointer-events: none; animation: fade .6s 1.4s var(--ease) backwards; }
 
 /* campanhas */
 .home-main { padding: 8px clamp(16px, 4vw, 56px) 64px; }
@@ -63,7 +63,7 @@
 .ccard-map { object-fit: cover; animation: fade .5s var(--ease); }
 :root[data-theme='dark'] .ccard-map { filter: brightness(.82) saturate(.92); }
 .ccard-text { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px 18px; flex: 1; min-width: 0; }
-.ccard-text h2 { font-family: var(--serif); font-size: 1.28rem; font-weight: 560; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.ccard-text h3 { font-family: var(--serif); font-size: 1.28rem; font-weight: 560; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; line-height: 1.25; padding-bottom: .12em; }
 .ccard-text p { color: var(--text-2); font-size: .9rem; overflow-wrap: anywhere; }
 .ccard-text > :last-child { margin-top: auto; padding-top: 4px; }
 .ccard-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: color-mix(in srgb, var(--surface) 90%, transparent); border: 1px solid var(--line); }
@@ -85,19 +85,20 @@
 .home-hits { position: absolute; top: calc(100% + 6px); left: 0; right: 0; max-height: 60vh; overflow-y: auto; padding: 5px; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: var(--shadow); transform-origin: top; animation: sprout .28s var(--spring-soft); }
 .home-hit { --k: var(--accent); display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius-sm); cursor: pointer; }
 .home-hit > svg { flex: none; color: color-mix(in srgb, var(--k) var(--kpct), var(--kmix)); }
-.home-hit .muted { max-width: 50%; }
-.home-hit[aria-selected='true'] { background: var(--surface-2); }
+.home-hit-name { flex: 1 0 auto; max-width: 60%; }
+.home-hit .muted { flex: 0 1 auto; margin-left: auto; }
+.home-hit[aria-selected='true'] { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
 .home-hit:active { box-shadow: inset 0 0 0 60px var(--press-tint); }
 
 /* painel de configurações: nasce do botão, no canto de cima */
-.hs-scrim { place-items: start end; padding: 62px clamp(16px, 4vw, 56px) 20px; }
+.hs-scrim { place-items: start end; grid-template-rows: minmax(0, 1fr); padding: 62px clamp(16px, 4vw, 56px) 20px; }
 .hs { width: min(560px, 100%); max-height: 100%; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: var(--shadow); transform-origin: calc(100% - 60px) 0; animation: sprout .38s var(--spring-soft); outline: none; }
 .hs-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 10px 22px; }
 .hs-head h2 { display: flex; align-items: center; gap: 9px; font-family: var(--serif); font-size: 1.25rem; font-weight: 560; }
 .hs-head h2 svg { color: var(--accent); }
 .hs .segmented button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: 1; font-size: .88rem; padding: 0 12px; white-space: nowrap; }
 .hs-tabs { margin: 0 22px; }
-.hs-body { overflow-y: auto; padding: 18px 22px 24px; display: flex; flex-direction: column; gap: 22px; animation: fade .25s var(--ease); }
+.hs-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 22px 24px; display: flex; flex-direction: column; gap: 22px; animation: fade .25s var(--ease); }
 .hs-row { display: flex; flex-direction: column; gap: 9px; }
 .hs-note { padding: 10px 12px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .hs-bar { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
@@ -112,7 +113,7 @@
 /* a campanha escolhida cresce até virar a página */
 .is-opening .shell { view-transition-name: campanha; }
 ::view-transition-group(campanha) { animation-duration: .48s; animation-timing-function: cubic-bezier(.3, 0, .1, 1); }
-::view-transition-old(campanha), ::view-transition-new(campanha) { height: 100%; width: 100%; object-fit: cover; object-position: top; animation-duration: .34s; }
+::view-transition-old(campanha), ::view-transition-new(campanha) { height: 100%; width: 100%; object-fit: cover; object-position: top; overflow: clip; animation-duration: .34s; }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .4s; }
 
 /* menos animação, por escolha da pessoa. "discretas": nada se mexe sozinho nem acompanha o mouse */

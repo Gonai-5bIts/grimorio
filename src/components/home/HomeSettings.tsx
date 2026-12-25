@@ -2,9 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { HardDrive, HelpCircle, Palette, Settings, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { requestPersistence } from '../../db/db';
 import { downloadAll } from '../../db/io';
-import { createSample } from '../../db/sample';
-import { go } from '../../lib/router';
-import { save } from '../../lib/save';
+import { openSample } from '../../lib/open-campaign';
 import { useUI } from '../../lib/store';
 import { setMotion, setTheme, useLook, type Motion, type ThemePref } from '../../lib/theme';
 import { FolderPanel } from '../FolderCopy';
@@ -92,7 +90,7 @@ function Data() {
   );
 }
 
-function Help({ close }: { close: () => void }) {
+function Help() {
   return (
     <>
       <section className="hs-row">
@@ -113,7 +111,7 @@ function Help({ close }: { close: () => void }) {
       <section className="hs-row">
         <h3>Campanha de exemplo</h3>
         <p className="muted small">Cria uma campanha pronta para você fuçar sem medo. Dá para excluir depois.</p>
-        <div className="row"><Btn icon={<Sparkles size={16} />} onClick={async () => { const id = await save(createSample); if (id) { close(); go(id, 'visao'); } }}>Abrir exemplo</Btn></div>
+        <div className="row"><Btn icon={<Sparkles size={16} />} onClick={() => void openSample()}>Abrir exemplo</Btn></div>
       </section>
     </>
   );
@@ -151,7 +149,7 @@ export function HomeSettings({ tab, setTab, close }: { tab: SettingsTab; setTab:
           {TABS.map((t) => <button key={t.v} type="button" aria-pressed={tab === t.v} onClick={() => setTab(t.v)}>{t.icon} {t.label}</button>)}
         </Segmented>
         <div className="hs-body" ref={body} key={tab}>
-          {tab === 'visual' ? <Look /> : tab === 'dados' ? <Data /> : <Help close={close} />}
+          {tab === 'visual' ? <Look /> : tab === 'dados' ? <Data /> : <Help />}
         </div>
       </div>
     </div>

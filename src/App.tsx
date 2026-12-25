@@ -1,6 +1,6 @@
 import { Suspense, useEffect } from 'react';
 import { CampaignProvider, useCampaign } from './lib/campaign';
-import { useRoute } from './lib/router';
+import { dropQuery, useRoute } from './lib/router';
 import { useUI } from './lib/store';
 import { kindBySection } from './lib/kinds';
 import { createBackup } from './db/io';
@@ -34,7 +34,7 @@ export default function App() {
   useEffect(() => {
     if (!wanted) return;
     useUI.getState().openEntity(wanted, true);
-    history.replaceState(null, '', location.hash.split('?')[0]); // recarregar a página não reabre a ficha
+    dropQuery(); // recarregar a página não reabre a ficha
   }, [wanted]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
