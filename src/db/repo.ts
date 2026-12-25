@@ -264,7 +264,7 @@ export async function createMap(campaignId: Id, patch: Partial<CampaignMap> = {}
 export async function updateMap(id: Id, patch: Patch<CampaignMap>) {
   await db.transaction('rw', [db.maps, db.mapImages, db.campaigns], async () => {
     const m = await db.maps.get(id); // lido e gravado na mesma transação: rótulo e nota juntos não se atropelam
-    if (!m) return;
+    if (!m) throw new Error('Este mapa não existe mais: ele foi excluído, talvez em outra aba.');
     const { image, ...rest } = resolvePatch(patch, m);
     if (image !== undefined) {
       if (image) await db.mapImages.put({ id, campaignId: m.campaignId, data: image, updatedAt: now() });

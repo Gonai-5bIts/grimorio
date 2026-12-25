@@ -175,5 +175,8 @@ export function useHistory(campaignId: Id) {
   };
 }
 
+/** Fecha o passo atual: o que vier depois (uma exclusão) se desfaz à parte do que foi digitado antes. */
+export const newStep = () => flush();
+
 /** para os testes */
 export function _flushHistory() { flush(); }

@@ -77,7 +77,9 @@ function uniqueIds<T extends { id: Id }>(list: T[]): T[] {
 const MIGRATIONS: Record<number, (d: Record<string, any>) => Record<string, any>> = {};
 
 function sanitizeEntity(e: Record<string, any>, now: number): Entity {
-  const pos = isObj(e.pos) && Number.isFinite(e.pos.x) && Number.isFinite(e.pos.y) ? { x: e.pos.x, y: e.pos.y } : null;
+  // longe demais não é desenho de ninguém: sem posição, o app acha um lugar
+  const near = (v: unknown) => typeof v === 'number' && Math.abs(v) <= 1e6;
+  const pos = isObj(e.pos) && near(e.pos.x) && near(e.pos.y) ? { x: e.pos.x, y: e.pos.y } : null;
   return {
     id: e.id, campaignId: str(e.campaignId), kind: e.kind,
     name: str(e.name, 'Sem nome'), category: str(e.category), image: safeImage(e.image), summary: str(e.summary),
@@ -123,10 +125,12 @@ function sanitizeMap(m: Record<string, any>, now: number): CampaignMap {
     entityId: typeof p.entityId === 'string' ? p.entityId : null, mapId: typeof p.mapId === 'string' ? p.mapId : null,
     color: isHex(p.color) ? p.color : '#d9a648', ...(cleanLook(p.look) ? { look: cleanLook(p.look) } : {}),
   }));
+  // medida absurda deixaria o mapa invisível; com 0, vale o tamanho da própria imagem
+  const sized = [m.imageW, m.imageH].every((v) => typeof v === 'number' && v >= 1 && v <= 65535);
   return {
     id: str(m.id) || uid(), campaignId: str(m.campaignId), name: str(m.name, 'Mapa'), description: str(m.description),
     locationId: typeof m.locationId === 'string' ? m.locationId : null, image: safeImage(m.image),
-    imageW: Math.max(0, num(m.imageW, 0)), imageH: Math.max(0, num(m.imageH, 0)), scale, links: uniqueIds(links), pins: uniqueIds(pins),
+    imageW: sized ? m.imageW : 0, imageH: sized ? m.imageH : 0, scale, links: uniqueIds(links), pins: uniqueIds(pins),
     createdAt: num(m.createdAt, now), updatedAt: num(m.updatedAt, now),
   };
 }
@@ -148,7 +152,9 @@ function sanitizeMindTree(v: unknown): MindTree | null {
 /** Valida a estrutura e devolve uma cópia normalizada; lança erro legível se algo estiver errado. */
 export function validateExport(input: unknown): CampaignExport {
   if (!isObj(input) || input.format !== EXPORT_FORMAT) throw new Error('Arquivo não é uma campanha exportada pelo Grimório.');
-  if (typeof input.version !== 'number' || input.version > EXPORT_VERSION) throw new Error('Arquivo criado por uma versão mais nova do app.');
+  // sem este limite, uma versão como -1e308 faria a migração contar para sempre
+  if (!Number.isInteger(input.version) || input.version < 1) throw new Error('O número de versão do arquivo não faz sentido: ele parece corrompido.');
+  if (input.version > EXPORT_VERSION) throw new Error('Arquivo criado por uma versão mais nova do app.');
   let v = input;
   for (let n = v.version; n < EXPORT_VERSION; n++) v = MIGRATIONS[n]?.(v) ?? v;
   if (!isObj(v.campaign) || typeof v.campaign.name !== 'string') throw new Error('Dados da campanha ausentes.');
@@ -322,14 +328,17 @@ export async function importFile(text: string): Promise<{ ids: Id[]; redrawn: nu
   const list = Array.isArray(parsed) ? parsed : [parsed];
   if (!list.length) throw new Error('O arquivo está vazio.');
   const notes: ImportNote[] = [];
-  const ready = list.map((x) => { // confere tudo antes de gravar qualquer coisa
+  const read = (x: unknown) => {
     const fixed = repairFile(x);
     for (const n of fixed.notes) {
       const same = notes.find((y) => y.tone === n.tone && y.text === n.text);
       if (same) { same.count += n.count; same.samples.push(...n.samples); } else notes.push(n);
     }
     return prepareMindMap(validateExport(fixed.data));
-  });
+  };
+  let ready: ReturnType<typeof read>[];
+  try { ready = list.map(read); } // confere tudo antes de gravar qualquer coisa
+  catch (err) { throw err instanceof RangeError ? new Error('O arquivo tem partes aninhadas demais, umas dentro das outras: ele parece corrompido.') : err; }
   const ids: Id[] = [];
   for (const r of ready) ids.push(await withoutHistory(() => importCampaignRaw(r.data, '')));
   const sum = (f: (d: CampaignExport) => number) => ready.reduce((s, r) => s + f(r.data), 0);

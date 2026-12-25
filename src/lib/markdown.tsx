@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 import type { Entity } from '../db/types';
+import { LINK_BODY } from './links';
 
 // Markdown mínimo e seguro (gera elementos React, nunca HTML cru):
 // # títulos, - listas, **negrito**, *itálico*, > citação, [[Nome]] = link para elemento.
@@ -7,7 +8,7 @@ type Resolve = (name: string) => Entity | undefined;
 
 function inline(text: string, resolve: Resolve, open: (e: Entity) => void, k: string): ReactNode[] {
   const out: ReactNode[] = [];
-  const re = /(\[\[([^\]]+)\]\]|\*\*([^*]+)\*\*|\*([^*]+)\*)/g;
+  const re = new RegExp(`(${LINK_BODY}|\\*\\*([^*]+)\\*\\*|\\*([^*]+)\\*)`, 'g');
   let last = 0; let m: RegExpExecArray | null; let i = 0;
   while ((m = re.exec(text))) {
     if (m.index > last) out.push(text.slice(last, m.index));

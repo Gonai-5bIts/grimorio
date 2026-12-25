@@ -12,8 +12,9 @@ import { useCampaign, useLinkSuggest } from '../lib/campaign';
 import { KINDS } from '../lib/kinds';
 import { go, href, useRoute } from '../lib/router';
 import { useUI } from '../lib/store';
-import { save, saved } from '../lib/save';
+import { save, saved, settled } from '../lib/save';
 import { plural } from '../lib/format';
+import { newStep } from '../lib/history';
 import { shrinkImage } from '../lib/image';
 import { isNarrow } from '../lib/device';
 import { cleanLook, DEFAULT_BRUSH, isHex, nextText, pinName, pinTitle, type Brush } from '../lib/pins';
@@ -283,8 +284,10 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
     setFresh(n.id); openEditor(n.id);
     toast('Marcador duplicado. Arraste o novo para o lugar dele.');
   };
-  const deletePin = async (p: MapPin) => {
-    if (!(await up((c) => ({ pins: c.pins.filter((x) => x.id !== p.id) })))) return;
+  const deletePin = async (old: MapPin) => {
+    let p = old; // como está no banco: "Desfazer" devolve até o texto digitado um instante antes
+    await settled(); newStep();
+    if (!(await up((c) => { p = c.pins.find((x) => x.id === old.id) ?? old; return { pins: c.pins.filter((x) => x.id !== old.id) }; }))) return;
     setSelected(null); setEdit(null);
     toast('Marcador excluído.', 'ok', { label: 'Desfazer', run: () => up((c) => ({ pins: [...c.pins, p] })) });
   };
@@ -308,6 +311,7 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
   };
 
   const remove = async () => {
+    await settled(); // o que acabou de ser digitado entra no backup
     // sem cópia de segurança não apaga
     if (!(await saved(() => createBackup(d.campaign.id, `Antes de excluir o mapa ${m.name}`)))) return;
     if (!(await saved(() => deleteMap(m.id)))) return;

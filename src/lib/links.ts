@@ -12,7 +12,9 @@ export const linkName = (name: string) => name.replace(/\[/g, '(').replace(/\]/g
 /** Forma usada para comparar o nome de um elemento com o texto de um link. */
 export const linkKey = (name: string) => norm(linkName(name).trim());
 
-const LINK = /\[\[([^\]\n]+)\]\]/g;
+/** Sem "[" no meio: um texto com milhares de "[[" nunca fechados travaria a busca. (Nomes já trocam colchete por parêntese.) */
+export const LINK_BODY = '\\[\\[([^\\[\\]\\n]+)\\]\\]';
+const LINK = new RegExp(LINK_BODY, 'g');
 
 export function linkNames(text: string): string[] {
   const out: string[] = [];

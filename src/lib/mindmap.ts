@@ -1,6 +1,7 @@
 import type { Entity, Id, MindTree, MindTreeNode, Relationship } from '../db/types';
 import { KINDS } from './kinds';
 import { entityTexts, linkKey, linkNames, secretsOf } from './links';
+import { MAX_DEPTH } from './tree';
 
 // O mapa mental como árvore (tema central › ramos › sub-ramos) e o cálculo das posições a partir dela.
 
@@ -137,7 +138,7 @@ function radial(root: Id, kids: Map<Id, Id[]>, links: Link[]): Map<Id, Point> {
     const a = at.get(l.a); const b = at.get(l.b);
     return a == null || b == null || order[a].parent === b || order[b].parent === a ? [] : [[a, b] as const];
   });
-  const steps = n > 600 ? 40 : 160;
+  const steps = n > 2000 ? 12 : n > 600 ? 40 : 160;
   for (let k = 0; k < steps; k++) {
     const heat = 1 - k / steps;
     const pull = (a: number, b: number, ideal: number, force: number) => {
@@ -150,7 +151,7 @@ function radial(root: Id, kids: Map<Id, Id[]>, links: Link[]): Map<Id, Point> {
     for (const [a, b] of cross) pull(a, b, 480, Math.min(0.004, 1 / (cross.length + 1)));
     separate(ps, 1);
   }
-  separate(ps, 400);
+  separate(ps, Math.max(4, Math.min(400, Math.round(2.4e8 / (n * n))))); // com milhares, poucas passadas: cada uma compara todos com todos
   const o = { ...ps[0] };
   return new Map(order.map((x, i) => [x.id, { x: ps[i].x - o.x, y: ps[i].y - o.y }]));
 }
@@ -206,12 +207,12 @@ export function placeMissing(entities: Entity[], relationships: Relationship[]):
       const a = at.get(near.get(id)!.find((n) => at.has(n))!)!;
       const out0 = Math.atan2(a.y - mid.y, a.x - mid.x); // para fora do mapa
       let spot: Point | null = null;
-      for (let r = 1; !spot; r += 0.5) for (let k = 0; k < 16 && !spot; k++) {
+      for (let r = 1; !spot && r < 60; r += 0.5) for (let k = 0; k < 16 && !spot; k++) {
         const ang = out0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 8);
         const p = { x: a.x + Math.cos(ang) * 290 * r, y: a.y + Math.sin(ang) * 150 * r };
         if (free(p)) spot = p;
       }
-      settle(id, spot);
+      settle(id, spot ?? { x: a.x, y: a.y + 150 }); // sem lugar livre por perto: melhor sobrepor do que procurar para sempre
     }
     todo = todo.filter((id) => !at.has(id));
   }
@@ -250,11 +251,12 @@ export function describeMindMap(all: Entity[], rels: Relationship[], typeLabel: 
   const [entities, relationships] = inOrder(all, rels);
   const byId = new Map(entities.map((e) => [e.id, e]));
   const { roots, kids, via } = buildTree(entities.map((e) => e.id), linksOf(entities, relationships, typeLabel).filter((l) => l.line));
-  const node = (id: Id): MindTreeNode => {
+  // a leitura do arquivo também para nesse nível; quem fica mais fundo segue em entities e nas ligações
+  const node = (id: Id, depth = 0): MindTreeNode => {
     const l = via.get(id);
-    return { id, nome: byId.get(id)!.name, ligacao: l ? `${l.b === id ? '→' : '←'} ${l.label}` : '', filhos: kids.get(id)!.map(node) };
+    return { id, nome: byId.get(id)!.name, ligacao: l ? `${l.b === id ? '→' : '←'} ${l.label}` : '', filhos: depth < MAX_DEPTH ? kids.get(id)!.map((k) => node(k, depth + 1)) : [] };
   };
-  const [first, ...others] = roots.map(node);
+  const [first, ...others] = roots.map((r) => node(r));
   return { posicoes: 'manter', centro: first?.id ?? null, ramos: first?.filhos ?? [], soltos: others };
 }
 
