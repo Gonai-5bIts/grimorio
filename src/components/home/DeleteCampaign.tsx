@@ -5,6 +5,7 @@ import { downloadCampaign, slug } from '../../db/io';
 import { deleteCampaign } from '../../db/repo';
 import type { Campaign } from '../../db/types';
 import { setDeleteChoice, useDeleteChoice, type DeleteChoice } from '../../lib/delete-choice';
+import { sampleId } from '../../lib/sample-campaign';
 import { errorMessage, saved } from '../../lib/save';
 import { useUI } from '../../lib/store';
 import { HoldBtn } from '../motion';
@@ -19,7 +20,7 @@ async function remove(c: Campaign, how: How): Promise<boolean> {
   try { if (how === 'backup') await downloadCampaign(c.id, `${slug(c.name)}-antes-de-excluir.json`); }
   catch (e) { toast(`Nada foi excluído: ${errorMessage(e, 'o backup não pôde ser criado.')}`, 'error'); return false; }
   if (!(await saved(() => deleteCampaign(c.id)))) return false;
-  toast(how === 'backup' ? 'Campanha excluída. O backup foi para os seus downloads.' : 'Campanha excluída.', 'info');
+  toast(`Campanha excluída.${how === 'backup' ? ' O backup foi para os seus downloads.' : ''}${c.id === sampleId() ? ' Para ter o exemplo de volta: Configurações, aba Ajuda.' : ''}`, 'info');
   document.getElementById('campanhas')?.focus({ preventScroll: true }); // o cartão sumiu: o teclado não pode ficar perdido
   return true;
 }
@@ -65,6 +66,7 @@ function Ask({ c, close }: { c: Campaign; close: () => void }) {
         <h2 id="del-t"><Trash2 size={18} /> <span>Excluir {c.name}?</span></h2>
         <p id="del-m">A campanha inteira sai deste navegador, com fichas, mapas, sessões e os backups internos dela. Não dá para desfazer. Quer guardar um backup antes?</p>
         <p className="muted small">O backup é um arquivo no seu computador. Para ter a campanha de volta, use Importar. Se o navegador perguntar onde salvar e você cancelar, o arquivo não é guardado, mas a campanha é excluída mesmo assim.</p>
+        {c.id === sampleId() && <p className="muted small">Esta é a campanha de exemplo. Sem as suas mudanças, ela pode voltar por Configurações, aba Ajuda.</p>}
         <label className="check"><input type="checkbox" checked={never} disabled={busy} onChange={(e) => setNever(e.target.checked)} /> Não perguntar novamente</label>
         {never && <p className="muted small">Das próximas vezes, segurar a lixeira exclui direto e repete o que você escolher agora. Dá para mudar em Configurações, na aba Seus dados.</p>}
         <div className="del-actions">

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { HardDrive, HelpCircle, Palette, Settings, ShieldCheck, Sparkles, X } from 'lucide-react';
-import { requestPersistence } from '../../db/db';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db, requestPersistence } from '../../db/db';
 import { downloadAll } from '../../db/io';
 import { setDeleteChoice, useDeleteChoice, type DeleteChoice } from '../../lib/delete-choice';
 import { openSample } from '../../lib/open-campaign';
+import { sampleId } from '../../lib/sample-campaign';
 import { useUI } from '../../lib/store';
 import { setMotion, setTheme, useLook, type Motion, type ThemePref } from '../../lib/theme';
 import { FolderPanel } from '../FolderCopy';
@@ -100,6 +102,7 @@ function Data() {
 }
 
 function Help() {
+  const has = useLiveQuery(async () => { const id = sampleId(); return !!id && !!(await db.campaigns.get(id)); }, []);
   return (
     <>
       <section className="hs-row">
@@ -119,8 +122,8 @@ function Help() {
       </section>
       <section className="hs-row">
         <h3>Campanha de exemplo</h3>
-        <p className="muted small">Cria uma campanha pronta para você fuçar sem medo. Dá para excluir depois.</p>
-        <div className="row"><Btn icon={<Sparkles size={16} />} onClick={() => void openSample()}>Abrir exemplo</Btn></div>
+        <p className="muted small">Uma campanha completa, com personagens, segredos, três mapas e seis sessões, para ver tudo que o Grimório faz. {has ? 'A sua continua na lista: o botão cria outra, nova em folha, sem mexer nela.' : 'O botão põe uma na sua lista e abre. As suas campanhas não mudam.'} Dá para excluir quando quiser.</p>
+        <div className="row"><Btn icon={<Sparkles size={16} />} onClick={() => void openSample()}>{has ? 'Criar outro exemplo' : 'Colocar o exemplo de volta'}</Btn></div>
       </section>
     </>
   );

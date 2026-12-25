@@ -209,6 +209,7 @@ export function repairFile(input: unknown): { data: unknown; notes: ImportNote[]
     for (const k of Object.keys(e)) if (!ENTITY_KEYS.has(k)) { given.push([k, e[k], false]); delete e[k]; }
     for (const [k, v, inFields] of given) {
       if (empty(v)) continue;
+      if (def.kind === 'event' && k === 'order' && Number.isFinite(Number(v))) { fields.order = String(v); continue; } // lugar na linha do tempo
       const f = def.fields.find((x) => x.key === k)
         ?? def.fields.find((x) => key(x.key) === key(k) || key(x.label) === key(k) || FIELD_WORDS[x.key]?.includes(key(k)));
       if (!f || !empty(fields[f.key])) {

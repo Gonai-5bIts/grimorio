@@ -1,87 +1,99 @@
+import regionUrl from '../assets/mapa-exemplo.webp';
 import { withoutHistory } from '../lib/history';
-import mapUrl from '../assets/mapa-exemplo.webp';
-import { createCampaign, createEntity, createMap, createRelationship, createSession, updateCampaign, updateEntity } from './repo';
-import type { MapPin } from './types';
+import { DEFAULT_RELATION_TYPES, KINDS } from '../lib/kinds';
 import { localDay } from '../lib/format';
-import { uid } from './repo';
+import { layoutMindMap } from '../lib/mindmap';
+import { db } from './db';
+import { blankEntity, blankMap, uid } from './repo';
+import { CAMPAIGN, ENTITIES, EXTRA_TYPES, LINKS, MAPS, PARTY, PIN_STYLES, SESSIONS } from './sample-data';
+import type { Campaign, CampaignMap, Entity, Id, Relationship, Session } from './types';
 
-/** Desenho do mapa de exemplo (feito para o app). Sem ele, a campanha abre do mesmo jeito, só sem o mapa. */
-async function sampleImage(): Promise<string> {
+// Desenhos feitos para o app. Sem eles, a campanha abre do mesmo jeito, só sem as imagens.
+const ART: Record<string, string> = {
+  'mapa-exemplo': regionUrl,
+  ...Object.fromEntries(Object.entries(import.meta.glob<string>('../assets/exemplo/*.webp', { eager: true, query: '?url', import: 'default' }))
+    .map(([path, url]) => [path.split('/').pop()!.replace('.webp', ''), url])),
+};
+async function picture(name: string): Promise<string> {
   try {
-    const r = await fetch(mapUrl);
+    const r = await fetch(ART[name], { signal: AbortSignal.timeout(8000) }); // internet ruim: melhor sem a imagem do que esperando
     const b = await r.blob();
     if (!r.ok || !b.type.startsWith('image/')) return '';
     return await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(String(f.result)); f.onerror = no; f.readAsDataURL(b); });
   } catch { return ''; }
 }
 
-/** Campanha de exemplo, genérica (sem sistema), para explorar o app. */
-export const createSample = () => withoutHistory(createSampleRaw);
-async function createSampleRaw() {
-  const c = await createCampaign('Exemplo: As Cinzas de Valmora', 'Uma cidade portuária esconde um culto que quer reacender um vulcão adormecido.', 'Livre');
-  const t = (label: string) => c.relationTypes.find((r) => r.label === label)!.id;
-  const E = (kind: Parameters<typeof createEntity>[1], p: Parameters<typeof createEntity>[2]) => createEntity(c.id, kind, p);
+const DAY = 864e5;
+const HOUR = 36e5;
 
-  const reino = await E('location', { name: 'Reino de Aster', category: 'Reino', summary: 'Monarquia costeira em declínio.', pos: { x: 0, y: 0 } });
-  const valmora = await E('location', { name: 'Valmora', category: 'Cidade', parentId: reino.id, summary: 'Porto movimentado ao pé do Monte Cinza.', pos: { x: 260, y: 120 } });
-  const docas = await E('location', { name: 'Distrito das Docas', category: 'Distrito', parentId: valmora.id, pos: { x: 520, y: 240 } });
-  const taverna = await E('location', { name: 'O Arpão Quebrado', category: 'Estabelecimento', parentId: docas.id, summary: 'Taverna de marinheiros; ponto de encontro do culto.', pos: { x: 760, y: 360 } });
+/** Cria a campanha de exemplo. Tudo entra de uma vez: fechar a página no meio não deixa campanha pela metade. */
+export const createSample = () => withoutHistory(() => createSampleRaw(false)) as Promise<Id>;
+/** Só cria se não houver nenhuma campanha; senão devolve null. Conferido na mesma transação: duas abas não criam duas. */
+export const createSampleIfEmpty = () => withoutHistory(() => createSampleRaw(true));
+async function createSampleRaw(onlyIfEmpty: boolean): Promise<Id | null> {
+  const names = [...new Set([...Object.values(ENTITIES).flatMap((e) => e.art ?? []), ...MAPS.map((m) => m.art)])];
+  const art = new Map(await Promise.all(names.map(async (n) => [n, await picture(n)] as const)));
 
-  const culto = await E('organization', { name: 'Chama Silente', category: 'Culto', summary: 'Seita que venera o vulcão.', fields: { goals: 'Despertar o Monte Cinza no eclipse.', headquartersId: taverna.id }, pos: { x: 560, y: -120 } });
-  const lira = await E('character', { name: 'Lira Vensk', category: 'Antagonista', summary: 'Sacerdotisa carismática da Chama Silente.', fields: { age: '41', occupation: 'Taverneira (disfarce)', locationId: taverna.id, motivation: 'Acredita que o fogo purificará a cidade corrupta.' }, secret: 'É irmã do capitão Doran.', tags: ['culto', 'eclipse'], favorite: true, pos: { x: 820, y: 40 } });
-  const doran = await E('character', { name: 'Capitão Doran Vensk', category: 'Aliado', summary: 'Chefe da guarda do porto.', fields: { age: '45', occupation: 'Capitão da guarda', locationId: docas.id }, pos: { x: 300, y: 380 } });
-  const miko = await E('character', { name: 'Miko', category: 'NPC', summary: 'Menina de rua que vê demais.', fields: { age: '12', occupation: 'Mensageira' }, tags: ['informante'], pos: { x: 60, y: 300 } });
-  const eclipse = await E('event', { name: 'O Eclipse Rubro', category: 'Futuro', summary: 'Em 30 dias. Data do ritual.', fields: { when: 'Lua nova do mês 7' }, tags: ['eclipse'], pos: { x: 1060, y: -60 } });
-  await E('item', { name: 'Adaga de Obsidiana', category: 'Artefato', summary: 'Chave do ritual.', fields: { ownerId: lira.id }, pos: { x: 1080, y: 200 } });
-  await E('quest', { name: 'Impedir o ritual', category: 'Principal', fields: { giverId: doran.id, reward: 'Favor da guarda' }, pos: { x: 40, y: 520 } });
-  const nota = await E('note', { name: 'Pistas sobre o culto', category: 'Pista', content: '# O que os jogadores podem descobrir\n- Símbolo de chama em [[O Arpão Quebrado]]\n- [[Miko]] viu encapuzados nas docas\n- **Segredo:** [[Lira Vensk]] guarda a [[Adaga de Obsidiana]]', tags: ['culto'], pos: { x: 540, y: 520 } });
+  const now = Date.now();
+  const ids = new Map<string, Id>([...Object.keys(ENTITIES), ...SESSIONS.map((s) => s.key), ...MAPS.map((m) => m.key)].map((k) => [k, uid()]));
+  const at = (key: string): Id => { const id = ids.get(key); if (!id) throw new Error(`Exemplo: "${key}" não existe.`); return id; };
 
-  await createRelationship(c.id, lira.id, culto.id, t('lidera'));
-  await createRelationship(c.id, lira.id, doran.id, t('parente de'), 'irmã de (segredo)');
-  await createRelationship(c.id, doran.id, miko.id, t('aliado de'));
-  await createRelationship(c.id, eclipse.id, valmora.id, t('aconteceu em'), 'acontecerá em');
-  await createRelationship(c.id, culto.id, eclipse.id, t('participou de'), 'prepara');
-  await createRelationship(c.id, nota.id, culto.id, null, 'sobre');
-  await createRelationship(c.id, nota.id, lira.id, null, 'sobre');
+  const c: Campaign = {
+    id: uid(), ...CAMPAIGN,
+    relationTypes: [...DEFAULT_RELATION_TYPES, ...EXTRA_TYPES].map((t) => ({ id: uid(), ...t })),
+    pinStyles: PIN_STYLES.map((p) => ({ id: uid(), ...p })),
+    createdAt: now, updatedAt: now,
+  };
 
-  await createSession(c.id, {
-    title: 'Chegada a Valmora', date: localDay(), status: 'done',
-    summary: 'O grupo desembarcou, conheceu Miko e brigou no Arpão Quebrado.',
-    items: [
-      { id: uid(), kind: 'objective', text: 'Apresentar Doran', status: 'done' },
-      { id: uid(), kind: 'event', text: 'Briga na taverna', status: 'done' },
-    ],
-    linkedIds: [valmora.id, miko.id, taverna.id],
-  });
-  await createSession(c.id, {
-    title: 'Sombras nas docas', date: localDay(new Date(Date.now() + 7 * 864e5)),
-    prep: 'Preparar mapa das docas. Miko some se ninguém a protegeu.',
-    items: [
-      { id: uid(), kind: 'objective', text: 'Revelar o símbolo da chama', status: 'planned' },
-      { id: uid(), kind: 'event', text: 'Emboscada de cultistas', status: 'planned' },
-    ],
-    linkedIds: [docas.id, miko.id, culto.id],
-  });
-  // cada marcador mostra um jeito de usar: modelos, número, ponto solto e nota com link
-  const pin = (x: number, y: number, color: string, look: MapPin['look'], o: Partial<MapPin>): MapPin => ({ id: uid(), x, y, label: '', note: '', entityId: null, mapId: null, color, look, ...o });
-  const image = await sampleImage();
-  if (image) {
-    const m = await createMap(c.id, {
-    name: 'Costa de Valmora', description: 'A região em volta de [[Valmora]]. Os números marcam o caminho dos encapuzados.', locationId: reino.id,
-    image, imageW: 1600, imageH: 1066, scale: { units: 10, label: 'km', px: 250 },
-    pins: [
-      pin(0.448, 0.6, '#2f6ea8', { shape: 'escudo', icon: 'castelo', size: 'g' }, { entityId: valmora.id, known: 'foi' }),
-      pin(0.374, 0.665, '#2f8f8b', { shape: 'alfinete', icon: 'porto' }, { entityId: docas.id, known: 'foi' }),
-      pin(0.43, 0.7, '#d9a648', { shape: 'alfinete', icon: 'taverna' }, { entityId: taverna.id }),
-      pin(0.79, 0.15, '#b03a3a', { shape: 'losango', icon: 'fogo' }, { entityId: eclipse.id, note: 'O ritual acontece na cratera, na noite do eclipse.' }),
-      pin(0.758, 0.605, '#8a5a83', { shape: 'bandeira', icon: 'templo' }, { entityId: culto.id, known: 'mestre', label: 'Ruína da Chama', note: 'Esconderijo antigo da [[Chama Silente]].' }),
-      pin(0.627, 0.6, '#33373d', { shape: 'circulo', text: '1' }, { label: 'Pegadas na estrada' }),
-      pin(0.672, 0.705, '#33373d', { shape: 'circulo', text: '2' }, { label: 'Acampamento frio' }),
-      pin(0.162, 0.575, '#ece4d6', { shape: 'icone', icon: 'misterio' }, { label: 'Farol apagado', known: 'ouviu', note: 'Ninguém acende a luz há três noites. Ligue este ponto a alguém da campanha para experimentar.' }),
-    ],
+  let event = 0;
+  const entities: Entity[] = Object.entries(ENTITIES).map(([key, d], i) => {
+    const refs = new Set(KINDS[d.kind].fields.filter((f) => f.ref).map((f) => f.key));
+    const fields = Object.fromEntries(Object.entries(d.fields ?? {}).map(([k, v]) => [k, refs.has(k) ? at(v) : v]));
+    if (d.kind === 'event') fields.order = String(++event * 10);
+    return blankEntity(c.id, d.kind, {
+      id: at(key), name: d.name, category: d.category, summary: d.summary, content: d.content ?? '', secret: d.secret ?? '', fields,
+      secrets: (d.secrets ?? []).map((s) => ({ id: uid(), text: s.text, clueIds: s.clues.map(at), revealed: !!s.found, revealedIn: s.found ? at(s.found) : null })),
+      customFields: (d.custom ?? []).map((f) => ({ id: uid(), ...f })),
+      tags: d.tags ?? [], favorite: !!d.favorite, parentId: d.parent ? at(d.parent) : null,
+      createdAt: now - 24 * DAY + i * HOUR, updatedAt: now - i * 5 * HOUR, // datas espalhadas: a atividade recente parece a de uma campanha em uso
     });
-    await updateCampaign(c.id, { party: { mapId: m.id, x: 0.374, y: 0.665 } }); // o grupo parou nas docas
-  }
-  await updateEntity(culto.id, {}); // marca atividade
-  return c.id;
+  });
+
+  const relationships: Relationship[] = LINKS.map(([from, type, to, label = '']) => {
+    const t = c.relationTypes.find((r) => r.label === type);
+    if (type && !t) throw new Error(`Exemplo: ligação "${type}" não existe.`);
+    return { id: uid(), campaignId: c.id, sourceId: at(from), targetId: at(to), typeId: t?.id ?? null, label, createdAt: now, updatedAt: now };
+  });
+  const pos = layoutMindMap(entities, relationships);
+  for (const e of entities) e.pos = pos.get(e.id) ?? null;
+
+  const sessions: Session[] = SESSIONS.map((s, i) => ({
+    id: at(s.key), campaignId: c.id, number: i + 1, title: s.title, date: localDay(new Date(now + s.day * DAY)), status: s.done ? 'done' : 'planned',
+    items: s.items.map(([kind, text, status]) => ({ id: uid(), kind, text, status })),
+    prep: s.prep ?? '', notes: s.notes ?? '', summary: s.summary ?? '', highlights: s.highlights ?? '', linkedIds: s.scene.map(at), createdAt: now, updatedAt: now,
+  }));
+
+  // mapa sem imagem não ajuda ninguém: os que não carregaram ficam de fora
+  const drawn = MAPS.filter((m) => art.get(m.art));
+  const has = (key: string) => drawn.some((m) => m.key === key);
+  const maps: CampaignMap[] = drawn.map((m, i) => blankMap(c.id, {
+    id: at(m.key), name: m.name, description: m.description, locationId: at(m.location), imageW: 1600, imageH: 1066, scale: m.scale, createdAt: now + i,
+    pins: m.pins.map((p) => ({
+      id: uid(), x: p.x, y: p.y, label: p.label ?? '', note: p.note ?? '', color: p.color, look: p.look, ...(p.known ? { known: p.known } : {}),
+      entityId: p.entity ? at(p.entity) : null, mapId: p.map && has(p.map) ? at(p.map) : null,
+    })),
+  }));
+  if (has(PARTY.map)) c.party = { mapId: at(PARTY.map), x: PARTY.x, y: PARTY.y };
+
+  return db.transaction('rw', [db.campaigns, db.entities, db.images, db.relationships, db.sessions, db.maps, db.mapImages], async () => {
+    if (onlyIfEmpty && await db.campaigns.count()) return null;
+    await db.campaigns.add(c);
+    await db.entities.bulkAdd(entities);
+    await db.images.bulkAdd(Object.entries(ENTITIES).flatMap(([key, d]) => { const data = d.art && art.get(d.art); return data ? [{ id: at(key), campaignId: c.id, data, updatedAt: now }] : []; }));
+    await db.relationships.bulkAdd(relationships);
+    await db.sessions.bulkAdd(sessions);
+    await db.maps.bulkAdd(maps);
+    await db.mapImages.bulkAdd(drawn.map((m) => ({ id: at(m.key), campaignId: c.id, data: art.get(m.art)!, updatedAt: now })));
+    return c.id;
+  });
 }

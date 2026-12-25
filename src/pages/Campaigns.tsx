@@ -17,6 +17,7 @@ import { lastOpened, useGlances, type Glance } from '../lib/home';
 import { KINDS } from '../lib/kinds';
 import { lessMotion } from '../lib/device';
 import { openCampaign, openSample } from '../lib/open-campaign';
+import { firstVisit, plantSample, sampleId } from '../lib/sample-campaign';
 import { save } from '../lib/save';
 import type { Sky } from '../lib/stars';
 
@@ -28,7 +29,10 @@ const WELCOME: Sky = {
 };
 
 export function CampaignsPage() {
-  const glances = useGlances();
+  const found = useGlances();
+  const [ready, setReady] = useState(() => !firstVisit());
+  useEffect(() => { let on = true; void plantSample().then(() => { if (on) setReady(true); }); return () => { on = false; }; }, []);
+  const glances = ready ? found : undefined;
   const [creating, setCreating] = useState(false);
   const [settings, setSettings] = useState<SettingsTab | null>(null);
   const last = useMemo(() => (glances ? lastOpened(glances) : undefined), [glances]);
@@ -47,9 +51,9 @@ export function CampaignsPage() {
         <Btn icon={<Settings size={16} />} aria-haspopup="dialog" title="Tema, animações, cópia de segurança e ajuda" onClick={() => setSettings('visual')}>Configurações</Btn>
       </header>
       <FolderBar />
-      {!glances ? <Loading label="Abrindo suas campanhas…" /> : (
+      {!glances ? <Loading label={ready ? 'Abrindo suas campanhas…' : 'Preparando uma campanha de exemplo…'} /> : (
         <main>
-          {last ? <Hero g={last} /> : <Welcome create={create} />}
+          {last ? <Hero g={last} create={create} /> : <Welcome create={create} />}
           <section className="home-main" aria-labelledby="campanhas">
             <div className="home-row">
               <h2 className="home-title" id="campanhas" tabIndex={-1}>Campanhas</h2>
@@ -78,15 +82,16 @@ export function CampaignsPage() {
   );
 }
 
-function Hero({ g }: { g: Glance }) {
+function Hero({ g, create }: { g: Glance; create: () => void }) {
   const c = g.campaign;
+  const sample = c.id === sampleId();
   const title = g.next?.title.trim(); // sessão nova já se chama "Sessão 3": não repete o número
   const next = g.next && (!title ? `Sessão ${g.next.number}` : title === `Sessão ${g.next.number}` ? title : `${g.next.number}, ${title}`);
   return (
     <section className="hero" aria-label={`Continuar: ${c.name}`}>
       <Constellation id={c.id} sky={g.sky} onPick={(i, at) => { const s = g.sky.stars[i]; if (s && KINDS[s.kind]) openCampaign(at, c.id, KINDS[s.kind].section, null, { abrir: s.id }); }} />
       <div className="hero-text">
-        <p className="hero-kicker">Continuar de onde parou</p>
+        <p className="hero-kicker">{sample ? 'Uma campanha pronta para explorar' : 'Continuar de onde parou'}</p>
         <h1>{c.name}</h1>
         {c.description && <p className="hero-lede">{c.description}</p>}
         <p className="hero-next">
@@ -96,7 +101,9 @@ function Hero({ g }: { g: Glance }) {
         <div className="row gap wrap hero-go">
           <Btn variant="primary" onClick={(e) => openCampaign(e.currentTarget, c.id, 'visao')}>Abrir campanha</Btn>
           <Btn icon={<Swords size={16} />} title="A tela para usar durante o jogo: sessão, cenas e segredos a revelar" onClick={(e) => openCampaign(e.currentTarget, c.id, 'mesa')}>Modo mesa</Btn>
+          {sample && <Btn variant="ghost" icon={<Plus size={16} />} title="Começa uma campanha sua, em branco" onClick={create}>Criar a minha</Btn>}
         </div>
+        {sample && <p className="hero-sample">É um exemplo: mexa sem medo. Para tirar daqui, use a lixeira no cartão dele. Para ter de volta, Configurações, aba Ajuda.</p>}
       </div>
       <p className="hero-legend">
         {g.count === 0 ? 'Crie o primeiro personagem ou local e ele aparece aqui como uma estrela.'
@@ -115,7 +122,7 @@ function Welcome({ create }: { create: () => void }) {
         <p className="hero-lede">Crie personagens, lugares, tramas e sessões, ligue uns aos outros e veja a sua história tomar forma. Tudo fica salvo neste navegador, sem conta e sem internet.</p>
         <div className="row gap wrap hero-go">
           <Btn variant="primary" icon={<Plus size={16} />} onClick={create}>Nova campanha</Btn>
-          <Btn icon={<Sparkles size={16} />} title="Cria uma campanha pronta para explorar. Dá para excluir depois." onClick={() => void openSample()}>Abrir exemplo</Btn>
+          <Btn icon={<Sparkles size={16} />} title="Põe na lista uma campanha completa, com mapas e sessões, para você explorar. Dá para excluir depois." onClick={() => void openSample()}>Abrir exemplo</Btn>
         </div>
       </div>
     </section>

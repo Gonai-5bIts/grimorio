@@ -350,8 +350,8 @@ select.input { cursor: pointer; }
   transition: border-color .15s, transform .15s var(--ease), box-shadow .15s;
 }
 .entity-card:hover { border-color: color-mix(in srgb, var(--k) 50%, var(--line)); transform: translateY(-2px); box-shadow: var(--shadow); }
-.entity-card-img { height: 120px; display: grid; place-items: center; color: color-mix(in srgb, var(--k) 70%, transparent); background: color-mix(in srgb, var(--k) 7%, var(--bg-2)); border-bottom: 1px solid var(--line); }
-.entity-card-img img { width: 100%; height: 100%; object-fit: cover; }
+.entity-card-img { height: 136px; display: grid; grid-template: 100% / 100%; place-items: center; overflow: hidden; color: color-mix(in srgb, var(--k) 70%, transparent); background: color-mix(in srgb, var(--k) 7%, var(--bg-2)); border-bottom: 1px solid var(--line); }
+.entity-card-img img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 33%; } /* retrato: o rosto costuma ficar no terço de cima */
 .entity-card-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
 .entity-card h2 { font-family: var(--serif); font-size: 1.08rem; font-weight: 560; }
 .entity-cat { font-size: .78rem; letter-spacing: .01em; color: color-mix(in srgb, var(--k) var(--kpct), var(--kmix)); font-weight: 600; }
@@ -664,6 +664,7 @@ select.input { cursor: pointer; }
 .live-log li { padding: 6px 10px; background: var(--surface-2); border-radius: 6px; animation: rise .18s var(--ease); }
 details.panel > summary { cursor: pointer; list-style: none; }
 details.panel > summary h2 { display: inline; }
+details.panel > summary::after { content: 'mostrar'; margin-left: 10px; font-size: .82rem; color: var(--accent); } details.panel[open] > summary::after { content: 'esconder'; }
 .scene-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .scene-card { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid color-mix(in srgb, var(--k) 35%, var(--line)); }
 .scene-card p { margin: 0; color: var(--text-2); }

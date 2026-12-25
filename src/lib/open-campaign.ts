@@ -1,5 +1,5 @@
-import { createSample } from '../db/sample';
 import { go, href } from './router';
+import { newSample } from './sample-campaign';
 import { save } from './save';
 import { motionLevel } from './theme';
 
@@ -49,7 +49,7 @@ let making = false;
 export async function openSample() {
   if (making) return;
   making = true;
-  try { const id = await save(createSample); if (id) go(id, 'visao'); } finally { making = false; }
+  try { const id = await save(newSample); if (id) go(id, 'visao'); } finally { making = false; }
 }
 
 /** Clique simples: anima. Ctrl, Shift, botão do meio: o navegador abre outra aba como sempre. */

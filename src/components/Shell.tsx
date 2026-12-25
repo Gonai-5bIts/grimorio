@@ -185,7 +185,7 @@ function ExportReminder() {
   // se o navegador não garantiu guardar os dados, o lembrete vem antes
   const fragile = localStorage.getItem('grimorio:persistente') === '0';
   const limit = (exported ? 7 : 3) * (fragile ? 0.5 : 1) * DAY;
-  const due = Date.now() - base > limit && lastChange > exported && entities.length > 0 && Date.now() > snooze;
+  const due = Date.now() - base > limit && lastChange > exported && lastChange > campaign.createdAt && entities.length > 0 && Date.now() > snooze;
   if (!due) return null;
   const days = Math.floor((Date.now() - base) / DAY);
   return (

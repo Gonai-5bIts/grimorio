@@ -16,7 +16,7 @@ npm test         # testes da camada de dados
 ## O que tem
 
 - **Tela inicial**: continua da última campanha aberta, com a constelação dela (cada ponto é um elemento, cada linha uma ligação; clicar abre a ficha), busca pelo nome em todas as campanhas, capa de cada cartão à escolha (imagem própria, mapa ou constelação, com enquadramento) e Configurações: tema (claro, escuro, do sistema), animações (completas, discretas, desligadas), cópias de segurança e ajuda.
-- **Campanhas** independentes, com exemplo pronto ("As Cinzas de Valmora").
+- **Campanhas** independentes, com um exemplo completo que já vem na primeira visita ("As Cinzas de Valmora"); excluído, volta por Configurações › Ajuda.
 - **Elementos**: personagens, locais, organizações, eventos, objetos, missões e anotações. Cada um tem ficha com imagem, categoria, campos do tipo, campos personalizados (com opção de segredo), segredos do mestre, tags, favoritos e conexões.
 - **Mapa mental** (React Flow): criar, arrastar, conectar, nomear o tipo da relação, renomear no próprio nó, filtrar por tipo/tag, destacar, reorganizar, zoom e minimapa. Clicar num nó abre a ficha ao lado sem sair do mapa.
 - **Relacionamentos** com tipos personalizados por campanha (cor, rótulo). Campos de referência (ex.: localização atual) e hierarquia aparecem como ligações tracejadas.
