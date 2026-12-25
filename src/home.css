@@ -135,7 +135,7 @@
 .cover-map img { width: 100%; height: 58px; object-fit: cover; border-radius: 4px; } .cover-map > svg { height: 58px; }
 .cover-map span { max-width: 100%; }
 .cover-box .modal-actions { align-items: center; }
-@media (min-width: 1100px) { body:has(.cover-box) .toasts { left: 18px; transform: none; width: 250px; } } /* no meio, o aviso cobriria o botão de salvar */
+@media (min-width: 1100px) { body:has(.cover-box, .hs, .del) .toasts { left: 18px; transform: none; width: 250px; } } /* no meio, o aviso cobriria o botão de salvar */
 
 /* a campanha cresce do que foi clicado até preencher a tela. A tela inicial não some: fica parada atrás e só escurece um pouco */
 .open-spark { position: fixed; width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: var(--accent); }
