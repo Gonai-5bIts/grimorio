@@ -291,11 +291,19 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
     const rest = queueRef.current.slice(1); setQueue(rest);
     if (!rest.length) viewer.current?.setMode('view');
   };
+  // a campanha pode mudar no meio (outra aba, desfazer): sai da fila quem foi excluído ou já ganhou marcador
+  useEffect(() => {
+    const here = new Set(m.pins.map((p) => p.entityId));
+    const left = queueRef.current.filter((id) => d.byId.has(id) && !here.has(id));
+    if (left.length === queueRef.current.length) return;
+    setQueue(left);
+    if (!left.length) { viewer.current?.setMode('view'); toast('Não falta mais ninguém da lista.', 'info'); }
+  }, [m.pins, d.byId]); // eslint-disable-line react-hooks/exhaustive-deps
   const addQueued = async (id: Id, x: number, y: number, series: boolean) => {
     const e = d.byId.get(id); next();
     if (!e) { toast('Este elemento não existe mais.', 'info'); return; }
     const p: MapPin = { id: uid(), x, y, label: '', entityId: id, mapId: null, note: '', color: colorFor(DEFAULT_BRUSH, e.kind), look: DEFAULT_BRUSH.look };
-    if (!(await up((c) => ({ pins: [...c.pins, p] })))) return;
+    if (!(await up((c) => ({ pins: c.pins.some((x) => x.entityId === id) ? c.pins : [...c.pins, p] })))) return;
     setFresh(p.id);
     if (!series) setSelected(p.id);
     else if (!queueRef.current.length) toast('Lista concluída.');
