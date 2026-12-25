@@ -5,6 +5,7 @@ import { pickSession, useCampaign, useResolve } from '../lib/campaign';
 import { KINDS } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { save, saved } from '../lib/save';
+import { hasKeyboard } from '../lib/device';
 import { createSession, uid, updateSession, type Patch } from '../db/repo';
 import { go, useRoute } from '../lib/router';
 import { Markdown } from '../lib/markdown';
@@ -17,9 +18,6 @@ const STATUS: Record<ItemStatus, { label: string; icon: typeof Check; next: Item
   done: { label: 'Realizado', icon: Check, next: 'postponed' },
   postponed: { label: 'Adiado', icon: PauseCircle, next: 'planned' },
 };
-
-/** No celular o foco automático abriria o teclado por cima da tela. */
-const hasKeyboard = () => matchMedia('(hover: hover) and (pointer: fine)').matches && innerWidth > 900;
 
 /** Tela para usar durante o jogo: checklist, registro ao vivo e consulta rápida. */
 export function TableModePage() {

@@ -1,7 +1,19 @@
 import { withoutHistory } from '../lib/history';
-import { createCampaign, createEntity, createRelationship, createSession, updateEntity } from './repo';
+import mapUrl from '../assets/mapa-exemplo.webp';
+import { createCampaign, createEntity, createMap, createRelationship, createSession, updateEntity } from './repo';
+import type { MapPin } from './types';
 import { localDay } from '../lib/format';
 import { uid } from './repo';
+
+/** Desenho do mapa de exemplo (feito para o app). Sem ele, a campanha abre do mesmo jeito, só sem o mapa. */
+async function sampleImage(): Promise<string> {
+  try {
+    const r = await fetch(mapUrl);
+    const b = await r.blob();
+    if (!r.ok || !b.type.startsWith('image/')) return '';
+    return await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(String(f.result)); f.onerror = no; f.readAsDataURL(b); });
+  } catch { return ''; }
+}
 
 /** Campanha de exemplo, genérica (sem sistema), para explorar o app. */
 export const createSample = () => withoutHistory(createSampleRaw);
@@ -49,6 +61,23 @@ async function createSampleRaw() {
       { id: uid(), kind: 'event', text: 'Emboscada de cultistas', status: 'planned' },
     ],
     linkedIds: [docas.id, miko.id, culto.id],
+  });
+  // cada marcador mostra um jeito de usar: modelos, número, ponto solto e nota com link
+  const pin = (x: number, y: number, color: string, look: MapPin['look'], o: Partial<MapPin>): MapPin => ({ id: uid(), x, y, label: '', note: '', entityId: null, mapId: null, color, look, ...o });
+  const image = await sampleImage();
+  if (image) await createMap(c.id, {
+    name: 'Costa de Valmora', description: 'A região em volta de [[Valmora]]. Os números marcam o caminho dos encapuzados.', locationId: reino.id,
+    image, imageW: 1600, imageH: 1066, scale: { units: 10, label: 'km', px: 250 },
+    pins: [
+      pin(0.448, 0.6, '#2f6ea8', { shape: 'escudo', icon: 'castelo', size: 'g' }, { entityId: valmora.id }),
+      pin(0.374, 0.665, '#2f8f8b', { shape: 'alfinete', icon: 'porto' }, { entityId: docas.id }),
+      pin(0.43, 0.7, '#d9a648', { shape: 'alfinete', icon: 'taverna' }, { entityId: taverna.id }),
+      pin(0.79, 0.15, '#b03a3a', { shape: 'losango', icon: 'fogo' }, { entityId: eclipse.id, note: 'O ritual acontece na cratera, na noite do eclipse.' }),
+      pin(0.758, 0.605, '#8a5a83', { shape: 'bandeira', icon: 'templo' }, { entityId: culto.id, label: 'Ruína da Chama', note: 'Esconderijo antigo da [[Chama Silente]].' }),
+      pin(0.627, 0.6, '#33373d', { shape: 'circulo', text: '1' }, { label: 'Pegadas na estrada' }),
+      pin(0.672, 0.705, '#33373d', { shape: 'circulo', text: '2' }, { label: 'Acampamento frio' }),
+      pin(0.162, 0.575, '#ece4d6', { shape: 'icone', icon: 'misterio' }, { label: 'Farol apagado', note: 'Ninguém acende a luz há três noites. Ligue este ponto a alguém da campanha para experimentar.' }),
+    ],
   });
   await updateEntity(culto.id, {}); // marca atividade
   return c.id;

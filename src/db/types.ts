@@ -37,6 +37,7 @@ export interface Campaign {
   description: string;
   system: string; // texto livre: o app não depende de sistema
   relationTypes: RelationType[];
+  pinStyles?: PinStyle[]; // modelos de marcador salvos pelo mestre
   createdAt: number;
   updatedAt: number;
 }
@@ -140,7 +141,21 @@ export interface MapPin {
   mapId: Id | null; // ou leva para outro mapa (ex.: reino › cidade)
   color: string; // #rrggbb
   note: string;
+  look?: PinLook; // ausente em marcadores antigos: círculo com o ícone automático
 }
+
+export type PinShape = 'alfinete' | 'circulo' | 'escudo' | 'losango' | 'bandeira' | 'icone';
+export type PinSize = 'p' | 'm' | 'g';
+/** Aparência do marcador. No meio vale, nesta ordem: foto, texto, ícone; sem nenhum, o ícone do que está ligado a ele. */
+export interface PinLook {
+  shape?: PinShape;
+  icon?: string; // chave de ICONS (lib/pins.ts)
+  text?: string; // até 3 caracteres
+  photo?: boolean; // usa a imagem da ficha; é só um sinal, nunca uma cópia da imagem
+  size?: PinSize;
+}
+/** Modelo de marcador. Aplicar copia cor e aparência para o marcador. */
+export interface PinStyle { id: Id; name: string; color: string; look: PinLook }
 
 export interface CampaignMap {
   id: Id;

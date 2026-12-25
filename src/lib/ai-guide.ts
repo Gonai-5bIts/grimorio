@@ -21,6 +21,7 @@ export function aiGuide(): string[] {
       return `kind "${k}" = ${d.label}. Categorias: ${d.categories.join(', ')}.${f ? ` Campos em "fields": ${f}.` : ''}`;
     }),
     'SESSÕES ("sessions"): lista de { "id", "number": número, "title", "date": "AAAA-MM-DD", "status": "planned" ou "done", "items": roteiro, em que cada item é { "kind": "objective" ou "event", "text", "status": "planned", "done" ou "postponed" }, "prep": preparação do mestre, "summary": resumo do que aconteceu (só depois de jogada), "notes", "linkedIds": ids dos personagens, locais e objetos em cena }. Os textos são texto corrido, não listas. Preencha "linkedIds": é o que aparece na mesa durante o jogo.',
+    'MAPAS DE IMAGEM ("maps") são desenhos com marcadores, outra coisa que o mapa mental. Se o arquivo já tem, devolva como estão. Não invente marcadores ("pins"): você não vê a imagem.',
     'Nos textos, [[Nome do elemento]] vira um link para a ficha dele.',
     'Responda com o JSON completo e válido, sem comentários. Mantenha os ids que já existem.',
   ];

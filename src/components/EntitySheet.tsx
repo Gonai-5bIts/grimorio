@@ -21,6 +21,7 @@ import {
 } from './ui';
 import { EntityPicker } from './EntityPicker';
 import { FavStar, HoldBtn } from './motion';
+import { OnMaps } from './OnMaps';
 import { CLUES_GOAL } from './Secrets';
 import { SheetReader } from './SheetReader';
 
@@ -72,7 +73,8 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
   const [preview, setPreview] = useState(e.kind === 'note' && !!e.content);
   const [showSecret, setShowSecret] = useState(true);
   // no modo mesa a ficha abre para ler; nos outros lugares, para editar
-  const [reading, setReading] = useState(useRoute().section === 'mesa' && !e.name.endsWith('sem nome'));
+  const route = useRoute();
+  const [reading, setReading] = useState(route.section === 'mesa' && !e.name.endsWith('sem nome'));
 
   const conns = useMemo(() => connectionsOf(e.id, d), [e.id, d]);
   const sessions = d.sessions.filter((s) => s.linkedIds.includes(e.id));
@@ -130,8 +132,8 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
           aria-label={reading ? undefined : 'Ler'} onClick={() => { flushPending(`${e.id}:`); setReading(!reading); }}>{reading ? 'Editar' : null}</Btn>
         {!reading && <Btn variant="ghost" className={e.favorite ? 'fav-on' : ''} icon={<FavStar on={e.favorite} />}
           onClick={() => up({ favorite: !e.favorite })} aria-pressed={e.favorite} aria-label="Favorito" title={e.favorite ? 'Remover dos favoritos' : 'Favoritar'} />}
-        <Btn variant="ghost" icon={<Network size={16} />} title="Ver no mapa" aria-label="Ver no mapa"
-          onClick={() => { go(e.campaignId, 'mapa', null, { foco: e.id }); }} />
+        <Btn variant="ghost" icon={<Network size={16} />} title="Ver no mapa mental" aria-label="Ver no mapa mental"
+          onClick={() => { onClose(); go(e.campaignId, 'mapa', null, { foco: e.id, ...(route.section === 'mapas' && route.sub ? { de: route.sub } : {}) }); }} />
         <Btn variant="ghost" className="hide-sm" icon={<Printer size={16} />} onClick={() => window.print()} aria-label="Imprimir ou salvar em PDF" title="Imprimir / PDF (os segredos só saem se estiverem visíveis)" />
         {!reading && <HoldBtn variant="ghost" icon={<Trash2 size={16} />} onConfirm={remove} aria-label="Excluir (segure)" title="Excluir"
           hint={`Segure para excluir "${e.name}". ${conns.some((c) => c.source === 'rel') ? 'As conexões e as referências' : 'As referências'} somem junto; um backup é feito antes.`} />}
@@ -220,6 +222,8 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
         </section>
 
         <Connections e={e} conns={conns} />
+
+        <OnMaps e={e} />
 
         <MentionedIn e={e} />
 

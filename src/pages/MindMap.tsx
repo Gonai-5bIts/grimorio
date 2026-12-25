@@ -8,7 +8,7 @@ import {
   type InternalNode, type OnBeforeDelete,
 } from '@xyflow/react';
 import {
-  Plus, Filter, X, ArrowLeftRight, Trash2, Star, Lock, Network, Eye, EyeOff,
+  Plus, Filter, X, ArrowLeft, ArrowLeftRight, Trash2, Star, Lock, Network, Eye, EyeOff,
 } from 'lucide-react';
 import type { Entity, EntityKind, Id } from '../db/types';
 import { useCampaign } from '../lib/campaign';
@@ -21,7 +21,10 @@ import {
 } from '../db/repo';
 import { createBackup } from '../db/io';
 import { withoutHistory } from '../lib/history';
-import { useRoute } from '../lib/router';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '../db/db';
+import { go, useRoute } from '../lib/router';
+import { lessMotion } from '../lib/device';
 import { norm } from '../lib/search';
 import { branchPairs, layoutMindMap, NODE_W, pairKey, placeMissing } from '../lib/mindmap';
 import { Btn, KindIcon } from '../components/ui';
@@ -69,10 +72,16 @@ function MapInner() {
   const [selEdge, setSelEdge] = useState<Id | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; fx: number; fy: number } | null>(null);
 
-  const visible = useMemo(
-    () => d.entities.filter((e) => !hidden.includes(e.kind) && (!tag || e.tags.includes(tag))),
-    [d.entities, hidden, tag],
-  );
+  // quem chega pela ficha ou por um marcador vê o elemento mesmo que os filtros o escondam; mexer nos filtros desfaz
+  const focusId = route.query.get('foco');
+  const [reveal, setReveal] = useState<Id | null>(focusId);
+  const filters = useRef({ hidden, tag });
+  useEffect(() => {
+    if (filters.current.hidden === hidden && filters.current.tag === tag) return;
+    filters.current = { hidden, tag }; setReveal(null);
+  }, [hidden, tag]);
+  const passes = (e: Entity) => !hidden.includes(e.kind) && (!tag || e.tags.includes(tag));
+  const visible = useMemo(() => d.entities.filter((e) => e.id === reveal || passes(e)), [d.entities, hidden, tag, reveal]); // eslint-disable-line react-hooks/exhaustive-deps
   const visibleIds = useMemo(() => new Set(visible.map((e) => e.id)), [visible]);
   const nq = norm(q.trim());
 
@@ -165,20 +174,27 @@ function MapInner() {
     });
   }, [edges, branches, picked, hover]);
 
-  // ---- foco vindo da ficha ("Ver no mapa") ----
-  const focusId = route.query.get('foco');
+  // ---- foco vindo da ficha ou de um marcador ("Ver no mapa mental") ----
   useEffect(() => {
-    if (!focusId) return;
-    const n = nodes.find((x) => x.id === focusId);
-    if (!n) { if (d.byId.has(focusId)) toast('Esse elemento está oculto pelos filtros do mapa.', 'info'); return; }
+    const e = focusId ? d.byId.get(focusId) : undefined;
+    if (!e) return;
+    setReveal(e.id);
+    const hiddenBefore = !passes(e);
     const t = setTimeout(() => {
-      rf.setCenter(n.position.x + NODE_W / 2, n.position.y + 28, { zoom: 1.2, duration: 500 });
-      setNodes((ns) => ns.map((x) => ({ ...x, selected: x.id === focusId })));
-    }, 60);
+      if (hiddenBefore) toast(`Mostrando "${e.name}", que os filtros estavam escondendo.`, 'info');
+      const pos = e.pos ?? fresh.get(e.id); if (!pos) return;
+      rf.setCenter(pos.x + NODE_W / 2, pos.y + 28, { zoom: 1.2, duration: lessMotion() ? 0 : 500 });
+      setNodes((ns) => ns.map((x) => ({ ...x, selected: x.id === e.id, className: x.id === e.id ? 'arrived' : undefined })));
+    }, 80);
     return () => clearTimeout(t);
-    // só ao chegar com o parâmetro
+    // a cada pedido, mesmo que seja o mesmo elemento de novo
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusId]);
+  }, [route]);
+
+  // ---- volta ao mapa de imagem de onde se veio ----
+  const fromId = route.query.get('de');
+  const from = useLiveQuery(async () => (fromId ? (await db.maps.get(fromId)) ?? null : null), [fromId]);
+  const back = from && from.campaignId === d.campaign.id ? from : null;
 
   // ---- ações ----
   // no nome, espera para ver se é duplo clique (renomear); no resto do cartão abre na hora
@@ -330,6 +346,14 @@ function MapInner() {
               <Btn size="sm" variant="ghost" onClick={() => { setHidden([]); setTag(''); }}>Mostrar tudo</Btn>
               <Btn size="sm" variant="ghost" icon={<X size={14} />} onClick={() => setFiltersOpen(false)}>Fechar</Btn>
             </div>
+          </Panel>
+        )}
+
+        {back && (
+          <Panel position="bottom-center" className="map-back">
+            <Btn variant="primary" icon={<ArrowLeft size={16} />} onClick={() => { const p = route.query.get('marcador'); go(d.campaign.id, 'mapas', back.id, p ? { marcador: p } : undefined); }}>
+              <span className="truncate">Voltar ao mapa {back.name}</span>
+            </Btn>
           </Panel>
         )}
 

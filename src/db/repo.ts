@@ -99,7 +99,7 @@ export async function renameLinks(id: Id, oldName: string, newName: string): Pro
   if (!e || linkKey(oldName) === linkKey(newName)) return 0;
   let changed = 0;
   let taken = false;
-  await db.transaction('rw', [db.entities, db.sessions, db.campaigns], async () => {
+  await db.transaction('rw', [db.entities, db.sessions, db.campaigns, db.maps], async () => {
     const all = await db.entities.where('campaignId').equals(e.campaignId).toArray();
     if (all.some((o) => o.id !== id && linkKey(o.name) === linkKey(oldName))) return;
     if (all.some((o) => o.id !== id && linkKey(o.name) === linkKey(newName))) { taken = true; return; }
@@ -124,6 +124,10 @@ export async function renameLinks(id: Id, oldName: string, newName: string): Pro
       if (JSON.stringify(patch) !== JSON.stringify({ prep: s.prep, notes: s.notes, summary: s.summary, highlights: s.highlights, items: s.items })) {
         await db.sessions.update(s.id, patch); changed++;
       }
+    }
+    for (const m of await db.maps.where('campaignId').equals(e.campaignId).toArray()) {
+      const description = fix(m.description); const pins = m.pins.map((p) => ({ ...p, note: fix(p.note) }));
+      if (description !== m.description || pins.some((p, i) => p.note !== m.pins[i].note)) { await db.maps.update(m.id, { description, pins }); changed++; }
     }
   });
   return taken ? null : changed;

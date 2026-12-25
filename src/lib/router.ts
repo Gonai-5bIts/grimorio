@@ -32,4 +32,8 @@ export const href = (campaignId: string | null, section = '', sub?: string | nul
   return h;
 };
 
-export const go = (...args: Parameters<typeof href>) => { location.hash = href(...args); };
+/** Ir para onde já se está avisa mesmo assim: pedir de novo "ver no mapa mental" centraliza outra vez. */
+export const go = (...args: Parameters<typeof href>) => {
+  const h = href(...args);
+  if (location.hash === h) window.dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = h;
+};

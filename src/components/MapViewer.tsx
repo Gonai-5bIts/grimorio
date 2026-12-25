@@ -1,50 +1,28 @@
-import {
-  forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode,
-} from 'react';
-import {
-  ZoomIn, ZoomOut, Scan, Maximize, Minimize, MapPinPlus, Ruler, RulerDimensionLine, Tag, Map as MapIcon, X,
-  ExternalLink, Pencil, Trash2,
-} from 'lucide-react';
+import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { CircleQuestionMark, Eye, List, MapPinPlus, Maximize, Minimize, Ruler, Fullscreen, X, ZoomIn, ZoomOut } from 'lucide-react';
 import type { CampaignMap, Entity, Id, MapPin } from '../db/types';
 import { useCampaign } from '../lib/campaign';
-import { KINDS } from '../lib/kinds';
+import { isNarrow } from '../lib/device';
+import { parseNumber, plural } from '../lib/format';
+import { pinCenter, pinName, pinPx, pinTitle, type Brush } from '../lib/pins';
 import { useUI } from '../lib/store';
-import { Btn, KindIcon } from './ui';
-import { HoldBtn } from './motion';
-import { parseNumber } from '../lib/format';
+import { Menu } from './Menu';
+import { Segmented } from './motion';
+import { PinBadge } from './PinBadge';
+import { PinCard, type PinAction } from './PinCard';
+import { StyleRow } from './PinLookEditor';
+import { Btn } from './ui';
 
 export type MapMode = 'view' | 'pin' | 'measure' | 'scale';
-export interface MapViewerHandle { focusPin: (id: Id) => void }
+export interface MapViewerHandle { setMode: (m: MapMode) => void }
 type Pt = { x: number; y: number };
 type View = { x: number; y: number; k: number };
-
-/** Paleta dos marcadores (a cor do tipo do elemento entra sozinha ao ligar um elemento). */
-export const PIN_COLORS = ['#d9a648', '#d9705f', '#6fb38a', '#6f9fd8', '#b48ad0', '#ece4d6'];
-
-/** Nome mostrado do marcador: rótulo próprio, senão o do elemento, senão o do mapa ligado. */
-export function pinTitle(p: MapPin, byId: Map<Id, Entity>, maps: CampaignMap[]) {
-  return p.label.trim() || (p.entityId && byId.get(p.entityId)?.name) || (p.mapId && maps.find((m) => m.id === p.mapId)?.name) || 'Marcador';
-}
-
-export function PinBadge({ p, e, size = 26 }: { p: MapPin; e?: Entity; size?: number }) {
-  const ic = Math.round(size * 0.55);
-  return (
-    <span className="atlas-badge" style={{ '--pc': p.color, width: size, height: size } as React.CSSProperties} aria-hidden>
-      {e ? <KindIcon kind={e.kind} size={ic} /> : p.mapId ? <MapIcon size={ic} strokeWidth={1.8} /> : <span className="atlas-dot" />}
-    </span>
-  );
-}
+type Names = 'sempre' | 'escolhido' | 'nunca';
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 const mid = (a: Pt, b: Pt) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 export const fmtNum = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: n < 10 ? 2 : n < 100 ? 1 : 0 });
-
-const HINTS: Record<Exclude<MapMode, 'view'>, string> = {
-  pin: 'Clique no mapa para pôr um marcador. Arraste um marcador para mudá-lo de lugar.',
-  measure: 'Clique em dois pontos para medir a distância.',
-  scale: 'Clique nas duas pontas de um trecho de tamanho conhecido (ex.: a régua do mapa).',
-};
 
 interface Props {
   map: CampaignMap;
@@ -52,19 +30,50 @@ interface Props {
   maps: CampaignMap[];
   selected: Id | null;
   onSelect: (id: Id | null) => void;
+  editing: Id | null; // o marcador em edição pode ser arrastado
   fresh: Id | null;
-  onAddPin: (x: number, y: number) => void;
+  goTo: { id: Id } | null; // objeto novo = centralizar de novo
+  brush: Brush;
+  autoBrush: Brush;
+  onBrush: (b: Brush) => void;
+  onAddPin: (x: number, y: number, series: boolean) => void;
   onMovePin: (id: Id, x: number, y: number) => void;
-  onOpenPin: (p: MapPin, target: 'entity' | 'map') => void;
-  onEditPin: (p: MapPin) => void;
-  onDeletePin: (p: MapPin) => void;
+  onAct: (p: MapPin, a: PinAction) => void;
   onSaveScale: (s: NonNullable<CampaignMap['scale']>) => Promise<boolean>;
-  tools?: ReactNode; // botões extras na barra (trocar/remover imagem)
+  onEsc: () => void;
+  onHelp: () => void; helpOn: boolean;
+  onList: () => void; listOn: boolean;
 }
+
+const Pin = memo(function Pin({ p, e, title, x, y, named, sel, fresh, dragging }: {
+  p: MapPin; e?: Entity; title: string; x: number; y: number; named: boolean; sel: boolean; fresh: boolean; dragging: boolean;
+}) {
+  const c = pinCenter(p); const px = pinPx(p); const shape = p.look?.shape ?? 'circulo';
+  const stem = shape === 'circulo' || shape === 'escudo' || shape === 'losango';
+  return (
+    <button type="button" data-pin={p.id} className={`atlas-pin ${stem ? 'stem' : ''} ${sel ? 'sel' : ''} ${fresh ? 'fresh' : ''} ${dragging ? 'dragging' : ''}`}
+      style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: px, height: px, '--dx': `${c.x}px`, '--dy': `${c.y}px` } as CSSProperties}
+      aria-label={`Marcador: ${title}`} title={named ? undefined : title}>
+      <PinBadge p={p} e={e} />
+      {named && <span className="atlas-pin-label">{title}</span>}
+    </button>
+  );
+});
+
+/** Separado do resto: mover o mapa muda só a posição do quadro, sem redesenhar os marcadores. */
+const PinLayer = memo(function PinLayer({ pins, maps, byId, names, selected, fresh, drag }: {
+  pins: MapPin[]; maps: CampaignMap[]; byId: Map<Id, Entity>; names: Names; selected: Id | null; fresh: Id | null; drag: { id: Id; x: number; y: number } | null;
+}) {
+  return <>{pins.map((p) => {
+    const at = drag?.id === p.id ? drag : p;
+    return <Pin key={p.id} p={p} e={p.entityId ? byId.get(p.entityId) : undefined} title={pinTitle(p, byId, maps)} x={at.x} y={at.y}
+      named={!!pinName(p, byId, maps) && (names === 'sempre' || (names === 'escolhido' && selected === p.id))} sel={selected === p.id} fresh={fresh === p.id} dragging={drag?.id === p.id} />;
+  })}</>;
+});
 
 /** Visualizador do mapa: zoom (roda, botões, pinça), arrastar, tela cheia, marcadores e régua. */
 export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(props, ref) {
-  const { map, image, maps, selected, onSelect, fresh } = props;
+  const { map, image, maps, selected, onSelect, fresh, editing, brush } = props;
   const { byId } = useCampaign();
   const toast = useUI((s) => s.toast);
   const wrap = useRef<HTMLDivElement>(null);
@@ -78,13 +87,26 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   const userMoved = useRef(false);
   const [anim, setAnim] = useState(false);
   const [mode, setModeRaw] = useState<MapMode>('view');
+  const [series, setSeries] = useState(false);
+  const [placed, setPlaced] = useState(0);
   const [pts, setPts] = useState<Pt[]>([]); // pontos da régua, em px da imagem
   const [hover, setHover] = useState<Pt | null>(null);
-  const [labels, setLabels] = useState(() => localStorage.getItem('grimorio:map-labels') !== '0');
+  const [names, setNames] = useState<Names>(() => {
+    const v = localStorage.getItem('grimorio:map-names');
+    if (v === 'sempre' || v === 'escolhido' || v === 'nunca') return v;
+    if (localStorage.getItem('grimorio:map-labels') === '0') return 'nunca';
+    return isNarrow() ? 'escolhido' : 'sempre'; // na tela pequena os nomes cobririam o desenho
+  });
+  const [jump, setJump] = useState(() => localStorage.getItem('grimorio:map-click') === 'mental');
+  const [bare, setBare] = useState(false); // esconder os marcadores: vale só enquanto o mapa está aberto
   const [fs, setFs] = useState(false);
   const [dragPos, setDragPos] = useState<{ id: Id; x: number; y: number } | null>(null);
 
-  const setMode = (m: MapMode) => { setModeRaw(m); setPts([]); setHover(null); };
+  const setMode = (m: MapMode) => {
+    setModeRaw(m); setPts([]); setHover(null); setPlaced(0);
+    if (m !== 'view') { onSelect(null); setBare(false); }
+    if (m !== 'pin') setSeries(false);
+  };
   const fitK = size.w && W ? Math.min(size.w / W, size.h / H) * 0.96 : 1;
   const clampK = (k: number) => Math.min(Math.max(k, fitK * 0.5), Math.max(fitK * 24, 4));
 
@@ -111,11 +133,34 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   useEffect(() => { userMoved.current = false; }, [image]); // imagem nova: volta a ajustar
   useEffect(() => { if (!userMoved.current) fit(); }, [size.w, size.h, W, H]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ir a um marcador (lista, ficha, volta do mapa mental): espera a imagem e o palco terem tamanho
+  const went = useRef<object | null>(null);
+  useEffect(() => {
+    const g = props.goTo;
+    if (!g || went.current === g || !size.w || !W) return;
+    went.current = g;
+    const p = map.pins.find((x) => x.id === g.id); if (!p) return;
+    const k = Math.min(Math.max(viewRef.current.k, fitK * 1.6), clampK(Infinity));
+    setBare(false); userMoved.current = true; glide();
+    apply({ k, x: size.w / 2 - p.x * W * k, y: size.h * (isNarrow() ? 0.3 : 0.45) - p.y * H * k });
+  }, [props.goTo, size.w, W]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // o cartão (ou a folha de edição, no celular) não pode ficar por cima do marcador escolhido
+  useEffect(() => {
+    const p = map.pins.find((x) => x.id === (selected ?? editing)); if (!p || !size.w || !W) return;
+    const dock = wrap.current?.querySelector('.atlas-dock');
+    const v = viewRef.current; const sx = v.x + p.x * W * v.k; const sy = v.y + p.y * H * v.k;
+    const limit = selected ? (dock && (isNarrow() || sx < dock.clientWidth + 40) ? size.h - dock.clientHeight - 24 : size.h) : isNarrow() ? size.h * 0.34 : size.h;
+    if (sy <= limit) return;
+    userMoved.current = true; glide(); apply({ ...v, y: v.y - (sy - limit) });
+  }, [selected, editing]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // roda do mouse: precisa de listener nativo (passive: false) para segurar a rolagem da página
   const zoomRef = useRef(zoomAt); zoomRef.current = zoomAt;
   useEffect(() => {
     const el = stage.current; if (!el) return;
     const h = (e: WheelEvent) => {
+      if ((e.target as HTMLElement).closest('.atlas-dock')) return;
       e.preventDefault();
       const r = el.getBoundingClientRect();
       const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
@@ -137,30 +182,24 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
     else p.catch(() => toast('O navegador recusou a tela cheia.', 'info'));
   };
 
-  // Esc sai do modo atual, depois fecha o balão
+  // Esc sai da ferramenta, depois fecha o cartão, depois o painel
   const escRef = useRef(() => {});
   escRef.current = () => {
     if (mode !== 'view') setMode('view');
     else if (selected) onSelect(null);
+    else props.onEsc();
   };
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const ui = useUI.getState();
-      if (e.key !== 'Escape' || ui.confirmReq || ui.drawer.length) return;
+      if (e.key !== 'Escape' || ui.confirmReq || ui.drawer.length || (e.target as HTMLElement).closest?.('.atlas-side input, .atlas-side textarea, .atlas-side select')) return;
       escRef.current();
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, []);
 
-  useImperativeHandle(ref, () => ({
-    focusPin: (id) => {
-      const p = map.pins.find((x) => x.id === id); if (!p || !W) return;
-      const k = Math.min(Math.max(viewRef.current.k, fitK * 2), clampK(Infinity));
-      userMoved.current = true; glide();
-      apply({ k, x: size.w / 2 - p.x * W * k, y: size.h / 2 - p.y * H * k });
-    },
-  }));
+  useImperativeHandle(ref, () => ({ setMode }));
 
   const local = (e: { clientX: number; clientY: number }): Pt => {
     const r = stage.current!.getBoundingClientRect();
@@ -168,29 +207,52 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   };
   const toNorm = (l: Pt): Pt => { const v = viewRef.current; return { x: (l.x - v.x) / v.k / W, y: (l.y - v.y) / v.k / H }; };
 
-  // ---- palco: arrastar, pinça e cliques dos modos ----
-  const ptrs = useRef(new Map<number, Pt>());
-  type Gest = { kind: 'pan'; s: Pt; v: View; moved: boolean } | { kind: 'pinch'; d0: number; m0: Pt; v: View };
-  const gest = useRef<Gest | null>(null);
+  const pick = (p: MapPin) => {
+    if (mode === 'pin') setMode('view');
+    if (jump && p.entityId && byId.has(p.entityId)) { props.onAct(p, 'mental'); return; }
+    onSelect(selected === p.id ? null : p.id);
+  };
+  const place = (n: Pt) => {
+    props.onAddPin(n.x, n.y, series);
+    if (series) setPlaced((c) => c + 1); else setMode('view');
+  };
 
-  const click = (l: Pt) => {
-    const n = toNorm(l);
-    const inside = n.x >= 0 && n.x <= 1 && n.y >= 0 && n.y <= 1;
+  // ---- gestos: tudo passa pelo palco, então arrastar ou pinçar a partir de um marcador também move o mapa ----
+  const ptrs = useRef(new Map<number, Pt>());
+  type Gest = { kind: 'pan'; s: Pt; v: View; moved: boolean; pin?: MapPin } | { kind: 'pinch'; d0: number; m0: Pt; v: View }
+    | { kind: 'pin'; pin: MapPin; s: Pt; moved: boolean; last: Pt };
+  const gest = useRef<Gest | null>(null);
+  const movable = (p: MapPin) => mode === 'pin' || editing === p.id;
+
+  /** Alvos de toque são maiores que o desenho e podem se sobrepor: vale o mais perto do dedo. */
+  const pinUnder = (target: EventTarget, l: Pt): MapPin | undefined => {
+    if (!(target as HTMLElement).closest('.atlas-pin')) return undefined;
+    const v = viewRef.current;
+    const d = (p: MapPin) => { const c = pinCenter(p); return dist(l, { x: v.x + p.x * W * v.k + c.x, y: v.y + p.y * H * v.k + c.y }); };
+    return map.pins.reduce<MapPin | undefined>((best, p) => (!best || d(p) < d(best) ? p : best), undefined);
+  };
+
+  const click = (l: Pt, pin?: MapPin) => {
+    if (pin && (mode === 'view' || mode === 'pin')) { pick(pin); return; }
+    const n = pin ? { x: pin.x, y: pin.y } : toNorm(l); // medir a partir de um marcador usa o ponto exato dele
     if (mode === 'view') { onSelect(null); return; }
-    if (!inside) return;
-    if (mode === 'pin') { props.onAddPin(n.x, n.y); return; }
+    if (n.x < 0 || n.x > 1 || n.y < 0 || n.y > 1) return;
+    if (mode === 'pin') { place(n); return; }
     const p = { x: n.x * W, y: n.y * H };
     setPts((old) => (old.length >= 2 ? (mode === 'measure' ? [p] : old) : [...old, p]));
   };
 
   const down = (e: React.PointerEvent) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if ((e.target as HTMLElement).closest('.atlas-pop, .atlas-pin, .atlas-scale-form, .atlas-hint')) return;
+    if ((e.target as HTMLElement).closest('.atlas-dock, .atlas-scale-form, .atlas-zoombar')) return;
+    const p = local(e); const pin = pinUnder(e.target, p);
     stage.current!.setPointerCapture(e.pointerId);
-    const p = local(e); ptrs.current.set(e.pointerId, p);
-    if (ptrs.current.size === 1) gest.current = { kind: 'pan', s: p, v: viewRef.current, moved: false };
-    else if (ptrs.current.size === 2) {
+    ptrs.current.set(e.pointerId, p);
+    if (ptrs.current.size === 1) {
+      gest.current = pin && movable(pin) ? { kind: 'pin', pin, s: p, moved: false, last: pin } : { kind: 'pan', s: p, v: viewRef.current, moved: false, pin };
+    } else if (ptrs.current.size === 2) {
       const [a, b] = [...ptrs.current.values()];
+      setDragPos(null);
       gest.current = { kind: 'pinch', d0: dist(a, b) || 1, m0: mid(a, b), v: viewRef.current };
     }
   };
@@ -201,60 +263,47 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
     }
     const p = local(e); ptrs.current.set(e.pointerId, p);
     const g = gest.current; if (!g) return;
-    if (g.kind === 'pan') {
-      if (!g.moved && dist(p, g.s) < 5) return;
-      g.moved = true; userMoved.current = true;
-      apply({ ...g.v, x: g.v.x + p.x - g.s.x, y: g.v.y + p.y - g.s.y });
-    } else {
+    if (g.kind === 'pinch') {
       const [a, b] = [...ptrs.current.values()];
       const k = clampK((g.v.k * dist(a, b)) / g.d0); const m = mid(a, b);
       const ix = (g.m0.x - g.v.x) / g.v.k; const iy = (g.m0.y - g.v.y) / g.v.k;
       userMoved.current = true;
       apply({ k, x: m.x - ix * k, y: m.y - iy * k });
+      return;
     }
+    if (!g.moved && dist(p, g.s) < 5) return;
+    g.moved = true;
+    if (g.kind === 'pan') { userMoved.current = true; apply({ ...g.v, x: g.v.x + p.x - g.s.x, y: g.v.y + p.y - g.s.y }); return; }
+    const v = viewRef.current; // anda o mesmo que o dedo andou: o marcador não pula para debaixo dele
+    g.last = { x: clamp01(g.pin.x + (p.x - g.s.x) / v.k / W), y: clamp01(g.pin.y + (p.y - g.s.y) / v.k / H) };
+    setDragPos({ id: g.pin.id, ...g.last });
   };
   const up = (e: React.PointerEvent, cancel = false) => {
     if (!ptrs.current.delete(e.pointerId)) return;
     const g = gest.current;
-    if (!cancel && g?.kind === 'pan' && !g.moved && ptrs.current.size === 0) click(local(e));
+    if (g && g.kind !== 'pinch' && !ptrs.current.size && !cancel) {
+      if (!g.moved) click(local(e), g.pin);
+      else if (g.kind === 'pin') props.onMovePin(g.pin.id, g.last.x, g.last.y);
+    }
     if (ptrs.current.size === 1) { const [p] = [...ptrs.current.values()]; gest.current = { kind: 'pan', s: p, v: viewRef.current, moved: true }; }
-    else if (!ptrs.current.size) gest.current = null;
+    else if (!ptrs.current.size) { gest.current = null; setDragPos(null); }
   };
 
-  // ---- marcadores: clicar abre o balão; no modo de edição, arrastar move ----
-  const drag = useRef<{ id: Id; s: Pt; moved: boolean; last: Pt | null } | null>(null);
-  const pinDown = (e: React.PointerEvent, p: MapPin) => {
-    e.stopPropagation();
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { id: p.id, s: { x: e.clientX, y: e.clientY }, moved: false, last: null };
-  };
-  const pinMove = (e: React.PointerEvent) => {
-    const d = drag.current; if (!d || mode !== 'pin') return;
-    if (!d.moved && Math.hypot(e.clientX - d.s.x, e.clientY - d.s.y) < 4) return;
-    d.moved = true;
-    const n = toNorm(local(e)); d.last = { x: clamp01(n.x), y: clamp01(n.y) };
-    setDragPos({ id: d.id, ...d.last });
-  };
-  const pinUp = (e: React.PointerEvent, p: MapPin) => {
-    e.stopPropagation();
-    const d = drag.current; drag.current = null; setDragPos(null);
-    if (!d) return;
-    if (d.moved && d.last) props.onMovePin(p.id, d.last.x, d.last.y);
-    else onSelect(selected === p.id ? null : p.id);
-  };
-
+  const ARROWS: Record<string, Pt> = { ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 } };
   const onKey = (e: React.KeyboardEvent) => {
+    const id = (e.target as HTMLElement).closest<HTMLElement>('.atlas-pin')?.dataset.pin;
+    const pin = id ? map.pins.find((p) => p.id === id) : undefined;
+    const arrow = ARROWS[e.key]; const v = viewRef.current;
+    if (pin) {
+      if (arrow && movable(pin)) { e.preventDefault(); const s = e.shiftKey ? 40 : 8; props.onMovePin(pin.id, clamp01(pin.x + (arrow.x * s) / v.k / W), clamp01(pin.y + (arrow.y * s) / v.k / H)); }
+      return;
+    }
     if (e.target !== stage.current) return;
-    const step = 60; const v = viewRef.current;
-    const pan = (dx: number, dy: number) => { e.preventDefault(); userMoved.current = true; apply({ ...v, x: v.x + dx, y: v.y + dy }); };
-    if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomAt(1.25); }
+    if (arrow) { e.preventDefault(); userMoved.current = true; apply({ ...v, x: v.x - arrow.x * 60, y: v.y - arrow.y * 60 }); }
+    else if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomAt(1.25); }
     else if (e.key === '-') { e.preventDefault(); zoomAt(0.8); }
     else if (e.key === '0') { e.preventDefault(); glide(); fit(); }
-    else if (e.key === 'ArrowLeft') pan(step, 0);
-    else if (e.key === 'ArrowRight') pan(-step, 0);
-    else if (e.key === 'ArrowUp') pan(0, step);
-    else if (e.key === 'ArrowDown') pan(0, -step);
+    else if (e.key === 'Enter' && mode !== 'view') { e.preventDefault(); click({ x: size.w / 2, y: size.h / 2 }); } // na mira do centro
   };
 
   // régua
@@ -275,44 +324,77 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   };
 
   const sel = selected ? map.pins.find((p) => p.id === selected) : undefined;
-  const pinAt = (p: MapPin) => (dragPos?.id === p.id ? dragPos : p);
-  const modeBtn = (m: Exclude<MapMode, 'view'>, icon: ReactNode, label: string) => (
-    <Btn size="sm" variant="ghost" icon={icon} aria-pressed={mode === m} onClick={() => setMode(mode === m ? 'view' : m)} title={`${label} (Esc sai)`}>
-      <span className="hide-sm">{label}</span>
-    </Btn>
+  const nPins = map.pins.length;
+  const pickNames = (v: Names) => { setNames(v); localStorage.setItem('grimorio:map-names', v); };
+  const pickJump = (v: boolean) => { setJump(v); localStorage.setItem('grimorio:map-click', v ? 'mental' : 'cartao'); };
+
+  const strip: ReactNode = mode === 'pin'
+    ? (series ? <>Toque em cada lugar. {placed > 0 && <strong>{plural(placed, 'marcador posto', 'marcadores postos')}.</strong>}</> : 'Toque no lugar do mapa. Arraste um marcador para mudá-lo de lugar.')
+    : mode === 'measure' ? <>{pts.length === 1 ? 'Agora toque no destino.' : 'Toque em dois pontos para medir a distância.'}{!sc && ' Sem escala, a medida sai em pixels.'}</>
+      : mode === 'scale' ? 'Toque nas duas pontas de um trecho de tamanho conhecido, como a régua desenhada no mapa.'
+        : bare ? <><strong>{plural(nPins, 'marcador escondido', 'marcadores escondidos')}.</strong> Nada foi apagado.</>
+          : nPins ? (jump ? 'Toque num marcador para ver no mapa mental.' : 'Toque num marcador para ver o que há ali.')
+            : 'Toque em Marcar e depois num lugar do mapa para guardar o que existe ali.';
+
+  const tool = (on: boolean, icon: ReactNode, label: string, run: () => void, className = '') => (
+    <Btn size="sm" variant="ghost" className={`atlas-tool ${className}`} icon={icon} aria-pressed={on} onClick={run}>{label}</Btn>
   );
 
   return (
     <div ref={wrap} className={`atlas-viewer ${fs ? 'is-fs' : ''}`}>
       <div className="atlas-tools" role="toolbar" aria-label="Ferramentas do mapa">
-        {modeBtn('pin', <MapPinPlus size={15} />, 'Editar marcadores')}
-        {modeBtn('measure', <Ruler size={15} />, 'Medir')}
-        {modeBtn('scale', <RulerDimensionLine size={15} />, 'Definir escala')}
-        <Btn size="sm" variant="ghost" icon={<Tag size={15} />} aria-pressed={labels}
-          onClick={() => { localStorage.setItem('grimorio:map-labels', labels ? '0' : '1'); setLabels(!labels); }}
-          title={labels ? 'Ocultar rótulos' : 'Mostrar rótulos'} aria-label={labels ? 'Ocultar rótulos' : 'Mostrar rótulos'} />
-        <span className="grow" />
-        {props.tools}
-        <span className="atlas-sep" />
-        <Btn size="sm" variant="ghost" icon={<ZoomOut size={15} />} onClick={() => zoomAt(0.8)} aria-label="Afastar" title="Afastar (−)" />
-        <span className="atlas-zoom" aria-live="polite">{Math.round(view.k * 100)}%</span>
-        <Btn size="sm" variant="ghost" icon={<ZoomIn size={15} />} onClick={() => zoomAt(1.25)} aria-label="Aproximar" title="Aproximar (+)" />
-        <Btn size="sm" variant="ghost" icon={<Scan size={15} />} onClick={() => { glide(); fit(); }} aria-label="Ajustar à tela" title="Ajustar à tela (0)" />
-        <Btn size="sm" variant="ghost" icon={fs ? <Minimize size={15} /> : <Maximize size={15} />} onClick={toggleFs}
-          aria-label={fs ? 'Sair da tela cheia' : 'Tela cheia'} title={fs ? 'Sair da tela cheia' : 'Tela cheia'} />
+        {tool(mode === 'pin', <MapPinPlus size={17} />, 'Marcar', () => setMode(mode === 'pin' ? 'view' : 'pin'), 'is-primary')}
+        {tool(mode === 'measure' || mode === 'scale', <Ruler size={17} />, 'Medir', () => setMode(mode === 'measure' || mode === 'scale' ? 'view' : 'measure'))}
+        <Menu icon={<Eye size={17} />} label="Mostrar" showLabel className="atlas-show">
+          {() => (
+            <>
+              <div className="field"><label>Nomes no mapa</label>
+                <Segmented className="labeled wide" label="Nomes no mapa">
+                  <button type="button" aria-pressed={names === 'sempre'} onClick={() => pickNames('sempre')}>Sempre</button>
+                  <button type="button" aria-pressed={names === 'escolhido'} onClick={() => pickNames('escolhido')}>Só o escolhido</button>
+                  <button type="button" aria-pressed={names === 'nunca'} onClick={() => pickNames('nunca')}>Nunca</button>
+                </Segmented>
+              </div>
+              <div className="field"><label>Ao tocar num marcador</label>
+                <Segmented className="labeled wide" label="Ao tocar num marcador">
+                  <button type="button" aria-pressed={!jump} onClick={() => pickJump(false)}>Abrir o cartão</button>
+                  <button type="button" aria-pressed={jump} onClick={() => pickJump(true)}>Ir ao mapa mental</button>
+                </Segmented>
+              </div>
+              <label className="check"><input type="checkbox" checked={!bare} onChange={(e) => { setBare(!e.target.checked); onSelect(null); }} /> Marcadores à mostra</label>
+            </>
+          )}
+        </Menu>
+        {tool(props.listOn, <List size={17} />, 'Lista', () => { if (document.fullscreenElement) toggleFs(); props.onList(); }, 'only-narrow')}
+        {tool(props.helpOn, <CircleQuestionMark size={17} />, 'Como usar', () => { if (document.fullscreenElement) toggleFs(); props.onHelp(); })}
+      </div>
+
+      <div className="atlas-strip">
+        <p role="status">{strip}</p>
+        {mode === 'pin' && <label className="check"><input type="checkbox" checked={series} onChange={(e) => { setSeries(e.target.checked); setPlaced(0); }} /> Colocar em sequência</label>}
+        {mode === 'measure' && !sc && <Btn size="sm" onClick={() => setMode('scale')}>Definir escala</Btn>}
+        {mode === 'view' && bare && <Btn size="sm" onClick={() => setBare(false)}>Mostrar</Btn>}
+        {mode !== 'view' && <Btn size="sm" variant={series && placed ? 'primary' : 'ghost'} icon={series && placed ? undefined : <X size={14} />} onClick={() => setMode('view')} title="Sair da ferramenta (Esc)">{series && placed ? 'Concluir' : 'Sair'}</Btn>}
+        {mode === 'pin' && <StyleRow value={brush} auto={props.autoBrush} onPick={(s) => props.onBrush(s)} />}
       </div>
 
       <div
         ref={stage} className={`atlas-stage mode-${mode}`} tabIndex={0}
-        aria-label={`Mapa ${map.name}. Use + e − para zoom, setas para mover, 0 para ajustar.`}
+        aria-label={`Mapa ${map.name}. Use + e − para zoom, setas para mover, 0 para ajustar. Com uma ferramenta ligada, Enter marca o centro.`}
         onPointerDown={down} onPointerMove={move} onPointerUp={(e) => up(e)} onPointerCancel={(e) => up(e, true)}
         onPointerLeave={() => setHover(null)} onKeyDown={onKey}
+        onClick={(e) => { // clique sem ponteiro: Enter, Espaço ou leitor de tela
+          const id = e.detail === 0 && (e.target as HTMLElement).closest<HTMLElement>('.atlas-pin')?.dataset.pin;
+          const p = id && map.pins.find((x) => x.id === id);
+          if (p) { if (mode === 'measure' || mode === 'scale') click({ x: 0, y: 0 }, p); else pick(p); }
+        }}
       >
         <div
           className={`atlas-canvas ${anim ? 'glide' : ''}`}
-          style={{ width: W || undefined, height: H || undefined, transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`, '--inv': 1 / view.k } as React.CSSProperties}
+          style={{ width: W || undefined, height: H || undefined, transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`, '--inv': 1 / view.k } as CSSProperties}
         >
           <img src={image} alt="" draggable={false} onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
+          {!bare && <PinLayer pins={map.pins} maps={maps} byId={byId} names={names} selected={selected ?? editing} fresh={fresh} drag={dragPos} />}
           {a && W > 0 && (
             <svg className="atlas-ruler" width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden>
               {b && <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} />}
@@ -323,34 +405,15 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
           {a && b && dpx > 0 && mode === 'measure' && (
             <span className="atlas-measure" style={{ left: (a.x + b.x) / 2, top: (a.y + b.y) / 2 }}>{measureText(dpx)}</span>
           )}
-          {map.pins.map((p) => {
-            const e = p.entityId ? byId.get(p.entityId) : undefined;
-            const at = pinAt(p);
-            const title = pinTitle(p, byId, maps);
-            return (
-              <button
-                key={p.id} type="button"
-                className={`atlas-pin ${selected === p.id ? 'sel' : ''} ${fresh === p.id ? 'fresh' : ''} ${dragPos?.id === p.id ? 'dragging' : ''}`}
-                style={{ left: `${at.x * 100}%`, top: `${at.y * 100}%` }}
-                onPointerDown={(ev) => pinDown(ev, p)} onPointerMove={pinMove} onPointerUp={(ev) => pinUp(ev, p)}
-                onPointerCancel={() => { drag.current = null; setDragPos(null); }}
-                onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onSelect(p.id); } }}
-                aria-label={`Marcador: ${title}`} title={title}
-              >
-                <PinBadge p={p} e={e} />
-                {labels && <span className="atlas-pin-label">{title}</span>}
-              </button>
-            );
-          })}
         </div>
 
-        {mode !== 'view' && (
-          <div className="atlas-hint" role="status">
-            {HINTS[mode]}
-            {mode === 'measure' && !sc && <> Sem escala definida: a medida sai em pixels.</>}
-            <button type="button" className="atlas-hint-x" onClick={() => setMode('view')} aria-label="Sair do modo (Esc)" title="Sair (Esc)"><X size={13} /></button>
-          </div>
-        )}
+        <div className="atlas-zoombar" role="group" aria-label="Zoom">
+          <Btn size="sm" variant="ghost" className="no-touch" icon={<ZoomIn size={16} />} onClick={() => zoomAt(1.25)} aria-label="Aproximar" title="Aproximar (+)" />
+          <Btn size="sm" variant="ghost" className="no-touch" icon={<ZoomOut size={16} />} onClick={() => zoomAt(0.8)} aria-label="Afastar" title="Afastar (−)" />
+          <Btn size="sm" variant="ghost" icon={<Fullscreen size={16} />} onClick={() => { glide(); fit(); }} aria-label="Ver o mapa inteiro" title="Ver o mapa inteiro (0)" />
+          <Btn size="sm" variant="ghost" icon={fs ? <Minimize size={16} /> : <Maximize size={16} />} onClick={toggleFs}
+            aria-label={fs ? 'Sair da tela cheia' : 'Tela cheia'} title={fs ? 'Sair da tela cheia' : 'Tela cheia'} />
+        </div>
 
         {mode === 'scale' && pts.length === 2 && (
           <form className="atlas-scale-form" onSubmit={saveScale}>
@@ -362,31 +425,7 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
           </form>
         )}
 
-        {sel && !dragPos && W > 0 && (() => {
-          const e = sel.entityId ? byId.get(sel.entityId) : undefined;
-          const target = sel.mapId ? maps.find((m) => m.id === sel.mapId) : undefined;
-          const sx = view.x + sel.x * W * view.k; const sy = view.y + sel.y * H * view.k;
-          return (
-            <div className={`atlas-pop ${sy < 290 ? 'below' : ''}`} style={{ left: Math.min(Math.max(sx, 150), Math.max(size.w - 150, 150)), top: sy }} role="dialog" aria-label={pinTitle(sel, byId, maps)}>
-              <div className="row gap-sm">
-                <PinBadge p={sel} e={e} size={22} />
-                <strong className="grow truncate">{pinTitle(sel, byId, maps)}</strong>
-                <button type="button" className="atlas-pop-x" onClick={() => onSelect(null)} aria-label="Fechar" title="Fechar (Esc)"><X size={14} /></button>
-              </div>
-              {(e || target) && (
-                <p className="muted small">{[e && KINDS[e.kind].label, target && `leva ao mapa ${target.name}`].filter(Boolean).join(' · ')}</p>
-              )}
-              {sel.note && <p className="atlas-pop-note">{sel.note}</p>}
-              {!sel.note && e?.summary && <p className="atlas-pop-note muted">{e.summary}</p>}
-              <div className="row gap-sm wrap">
-                {e && <Btn size="sm" variant="primary" icon={<ExternalLink size={14} />} onClick={() => props.onOpenPin(sel, 'entity')}>Abrir ficha</Btn>}
-                {target && <Btn size="sm" variant={e ? 'subtle' : 'primary'} icon={<MapIcon size={14} />} onClick={() => props.onOpenPin(sel, 'map')}>Ir ao mapa</Btn>}
-                <Btn size="sm" variant="ghost" icon={<Pencil size={14} />} onClick={() => props.onEditPin(sel)}>Editar</Btn>
-                <HoldBtn size="sm" variant="ghost" icon={<Trash2 size={14} />} onConfirm={() => props.onDeletePin(sel)} aria-label="Excluir marcador (segure)" title="Excluir marcador" hint="Segure para excluir o marcador." />
-              </div>
-            </div>
-          );
-        })()}
+        {sel && !dragPos && W > 0 && <PinCard key={sel.id} p={sel} maps={maps} onAct={(x) => props.onAct(sel, x)} />}
       </div>
     </div>
   );

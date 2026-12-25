@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  Map as MapIcon, Plus, ArrowLeft, Trash2, Globe, ExternalLink, Image as ImageIcon, ImagePlus, ImageOff, Eye, EyeOff,
-  X, Copy, Link2, Search, Pencil, ChevronRight, Upload, Download, MapPin as PinIcon, Loader2,
+  Map as MapIcon, Plus, ArrowLeft, Trash2, Globe, ExternalLink, Image as ImageIcon, ImagePlus, ImageOff, Eye, EyeOff, Ellipsis,
+  X, Copy, Link2, Search, Pencil, ChevronRight, Upload, Download, MapPin as PinIcon, Loader2, RulerDimensionLine,
 } from 'lucide-react';
 import { db } from '../db/db';
 import type { CampaignMap, Id, MapLink, MapPin } from '../db/types';
+import { createBackup } from '../db/io';
 import { createMap, deleteMap, safeUrl, uid, updateMap, type Patch } from '../db/repo';
 import { useCampaign, useLinkSuggest } from '../lib/campaign';
 import { KINDS } from '../lib/kinds';
@@ -14,11 +15,17 @@ import { useUI } from '../lib/store';
 import { save, saved } from '../lib/save';
 import { plural } from '../lib/format';
 import { shrinkImage } from '../lib/image';
+import { isNarrow } from '../lib/device';
+import { cleanLook, DEFAULT_BRUSH, isHex, nextText, pinName, pinTitle, type Brush } from '../lib/pins';
 import { norm } from '../lib/search';
-import { AutoText, Avatar, Btn, Empty, SelectField } from '../components/ui';
-import { EntityPicker } from '../components/EntityPicker';
+import { AutoText, Btn, Empty, SelectField } from '../components/ui';
 import { HoldBtn } from '../components/motion';
-import { MapViewer, PIN_COLORS, PinBadge, fmtNum, pinTitle, type MapViewerHandle } from '../components/MapViewer';
+import { MapViewer, fmtNum, type MapMode, type MapViewerHandle } from '../components/MapViewer';
+import { MapHelp } from '../components/MapHelp';
+import { Menu } from '../components/Menu';
+import { PinBadge } from '../components/PinBadge';
+import type { PinAction } from '../components/PinCard';
+import { PinEditor } from '../components/PinEditor';
 import '../maps.css';
 
 // ---------- utilidades ----------
@@ -143,6 +150,7 @@ function MapList({ maps }: { maps: CampaignMap[] }) {
           </p>
           <p className="muted small">Dica: arraste uma imagem para esta tela ou cole com Ctrl+V para criar um mapa na hora.</p>
           <Btn variant="primary" icon={<Plus size={16} />} onClick={() => create()}>Criar o primeiro</Btn>
+          <MapHelp />
         </Empty>
       ) : (
         <ul className="atlas-cards">
@@ -177,20 +185,42 @@ function MapList({ maps }: { maps: CampaignMap[] }) {
 
 // ---------- editor ----------
 
+const brushKey = (id: Id) => `grimorio:map-brush:${id}`;
+function readBrush(id: Id): Brush {
+  try {
+    const b = JSON.parse(localStorage.getItem(brushKey(id)) || 'null');
+    if (b && isHex(b.color)) return { color: b.color, look: cleanLook(b.look) ?? {} };
+  } catch { /* guardado de outro jeito: usa o padrão */ }
+  return DEFAULT_BRUSH;
+}
+
 function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
   const d = useCampaign();
   const { openEntity, confirm, toast } = useUI();
   const suggest = useLinkSuggest();
+  const route = useRoute();
   const image = useLiveQuery(async () => (await db.mapImages.get(m.id))?.data ?? '', [m.id], null as string | null);
   const viewer = useRef<MapViewerHandle>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<Id | null>(null);
-  const [editing, setEditing] = useState<Id | null>(null);
+  const [edit, setEdit] = useState<{ id: Id; start: 'ligar' | 'criar' | null } | null>(null);
+  const [goTo, setGoTo] = useState<{ id: Id } | null>(null);
+  const [help, setHelp] = useState(() => !isNarrow() && localStorage.getItem('grimorio:map-help') !== '1');
+  const [sheet, setSheet] = useState(false); // tela estreita: a lateral vira uma folha
+  const [brush, setBrushRaw] = useState<Brush>(() => readBrush(d.campaign.id));
+  const setBrush = (b: Brush) => { setBrushRaw(b); try { localStorage.setItem(brushKey(d.campaign.id), JSON.stringify(b)); } catch { /* sem espaço: vale só agora */ } };
+  const closeHelp = () => { setHelp(false); localStorage.setItem('grimorio:map-help', '1'); };
   const [fresh, setFresh] = useState<Id | null>(null);
   const [busy, setBusy] = useState(false);
   // para listas, passe uma função: ela parte do que está no banco, e duas edições seguidas não se atropelam
   const up = (patch: Patch<CampaignMap>) => saved(() => updateMap(m.id, patch));
   const setPin = (id: Id, patch: Partial<MapPin>) => up((c) => ({ pins: c.pins.map((p) => (p.id === id ? { ...p, ...patch } : p)) }));
+  // chegou pela ficha ou voltou do mapa mental: ?marcador=<id>
+  useEffect(() => {
+    const id = route.query.get('marcador');
+    if (route.sub !== m.id || !id || !m.pins.some((p) => p.id === id)) return;
+    setEdit(null); setSheet(false); setSelected(id); setGoTo({ id });
+  }, [route]); // eslint-disable-line react-hooks/exhaustive-deps
   const parent = maps.find((o) => o.id !== m.id && o.pins.some((p) => p.mapId === m.id));
   const locations = useMemo(() => d.entities.filter((e) => e.kind === 'location').sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')), [d.entities]);
   const loc = m.locationId ? d.byId.get(m.locationId) : undefined;
@@ -230,38 +260,66 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
 
   const { over, zone } = useIntake((f) => setImage(f, true), addLink);
 
-  const addPin = async (x: number, y: number) => {
-    const p: MapPin = { id: uid(), x, y, label: '', entityId: null, mapId: null, color: PIN_COLORS[0], note: '' };
+  /** a ficha e o editor ficam fora da área em tela cheia */
+  const leaveFs = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
+  const openEditor = (id: Id, start: 'ligar' | 'criar' | null = null) => { leaveFs(); setSelected(null); setHelp(false); setEdit({ id, start }); };
+  const nextBrush = useRef(brush); nextBrush.current = brush;
+  const addPin = async (x: number, y: number, series: boolean) => {
+    const b = nextBrush.current;
+    const p: MapPin = { id: uid(), x, y, label: '', entityId: null, mapId: null, color: b.color, note: '', look: b.look };
+    // em sequência, "1" é seguido de "2"; muda já, para dois toques rápidos não repetirem o número
+    if (series && b.look.text) { nextBrush.current = { ...b, look: { ...b.look, text: nextText(b.look.text) } }; setBrush(nextBrush.current); }
     if (!(await up((c) => ({ pins: [...c.pins, p] })))) return;
-    setFresh(p.id); setSelected(p.id); setEditing(p.id);
-    toast('Marcador adicionado.');
+    setFresh(p.id);
+    if (!series) openEditor(p.id);
+  };
+  const duplicate = async (p: MapPin) => {
+    const text = p.look?.text; const next = text && nextText(text);
+    // numerado: é o próximo da série, outro lugar. Sem número: uma cópia de verdade
+    const rest = next && next !== text ? { look: { ...p.look, text: next }, label: '', note: '', entityId: null, mapId: null } : {};
+    const n: MapPin = { ...p, ...rest, id: uid(), x: p.x > 0.94 ? p.x - 0.04 : p.x + 0.04, y: p.y };
+    if (!(await up((c) => ({ pins: [...c.pins, n] })))) return;
+    if (next && brush.look.text === next) setBrush({ ...brush, look: { ...brush.look, text: nextText(next) } }); // a série segue daqui
+    setFresh(n.id); openEditor(n.id);
+    toast('Marcador duplicado. Arraste o novo para o lugar dele.');
   };
   const deletePin = async (p: MapPin) => {
     if (!(await up((c) => ({ pins: c.pins.filter((x) => x.id !== p.id) })))) return;
-    setSelected(null); if (editing === p.id) setEditing(null);
+    setSelected(null); setEdit(null);
     toast('Marcador excluído.', 'ok', { label: 'Desfazer', run: () => up((c) => ({ pins: [...c.pins, p] })) });
   };
-  /** a ficha e o editor ficam fora da área em tela cheia */
-  const leaveFs = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
-  const openPin = (p: MapPin, target: 'entity' | 'map') => {
+  const act = (p: MapPin, a: PinAction) => {
+    if (a === 'fechar') { setSelected(null); return; }
+    if (a === 'editar') { openEditor(p.id); return; }
+    if (a === 'ligar' || a === 'criar') { openEditor(p.id, a); return; }
     leaveFs();
-    if (target === 'entity' && p.entityId && d.byId.has(p.entityId)) openEntity(p.entityId);
-    else if (target === 'map' && p.mapId) go(d.campaign.id, 'mapas', p.mapId);
+    if (a === 'mapa') { if (p.mapId) go(d.campaign.id, 'mapas', p.mapId); return; }
+    if (!p.entityId) return;
+    if (a === 'ficha') { openEntity(p.entityId); return; }
+    // o Voltar do navegador (e o botão no mapa mental) trazem de volta a este mesmo marcador
+    history.replaceState(null, '', href(d.campaign.id, 'mapas', m.id, { marcador: p.id }));
+    go(d.campaign.id, 'mapa', null, { foco: p.entityId, de: m.id, marcador: p.id });
   };
   const createFor = async (p: MapPin) => {
     const e = p.entityId ? d.byId.get(p.entityId) : undefined;
-    const nm = await save(() => createMap(d.campaign.id, { name: pinTitle(p, d.byId, maps) === 'Marcador' ? 'Novo mapa' : pinTitle(p, d.byId, maps), locationId: e?.kind === 'location' ? e.id : null }));
+    const nm = await save(() => createMap(d.campaign.id, { name: pinName(p, d.byId, maps) || 'Novo mapa', locationId: e?.kind === 'location' ? e.id : null }));
     if (!nm) return;
     if (await setPin(p.id, { mapId: nm.id })) toast('Mapa criado e ligado ao marcador.', 'ok', { label: 'Abrir', run: () => go(d.campaign.id, 'mapas', nm.id) });
   };
 
   const remove = async () => {
+    // sem cópia de segurança não apaga
+    if (!(await saved(() => createBackup(d.campaign.id, `Antes de excluir o mapa ${m.name}`)))) return;
     if (!(await saved(() => deleteMap(m.id)))) return;
     go(d.campaign.id, 'mapas');
-    toast('Mapa excluído.');
+    toast(`Mapa "${m.name}" excluído. Recuperável em Configurações › Backups.`, 'info');
   };
 
-  const editingPin = editing ? m.pins.find((p) => p.id === editing) : undefined;
+  const editingPin = edit ? m.pins.find((p) => p.id === edit.id) : undefined;
+  const side = useRef<HTMLElement>(null);
+  useEffect(() => { if (side.current) side.current.scrollTop = 0; }, [edit?.id, help]);
+  const closeSide = () => { setEdit(null); setSheet(false); if (help) closeHelp(); };
+  const tool = (mode: MapMode) => { closeSide(); viewer.current?.setMode(mode); };
   const pickFile = () => fileInput.current?.click();
 
   return (
@@ -274,23 +332,29 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
         </nav>
         <AutoText value={m.name} saveKey={`${m.id}:name`} onCommit={(name) => up({ name: name.trim() || 'Mapa sem nome' })} fallback="Mapa sem nome" inputClass="title-input" className="grow" ariaLabel="Nome do mapa" />
         {busy && <Loader2 size={16} className="spin muted" aria-label="Processando imagem" />}
-        <HoldBtn variant="ghost" icon={<Trash2 size={16} />} aria-label="Excluir mapa (segure)" title="Excluir mapa" onConfirm={remove}
-          hint="Segure para excluir. A imagem, os marcadores e os links deste mapa serão apagados; os elementos ligados continuam existindo." />
+        <Menu icon={<Ellipsis size={18} />} label="Mais opções do mapa" className="end-menu">
+          {(close) => (
+            <>
+              {image && <Btn variant="ghost" icon={<RulerDimensionLine size={16} />} onClick={() => { close(); tool('scale'); }}>{m.scale ? 'Mudar escala' : 'Definir escala'}</Btn>}
+              <Btn variant="ghost" icon={<Upload size={16} />} onClick={() => { close(); pickFile(); }}>{image ? 'Trocar imagem' : 'Enviar imagem'}</Btn>
+              {image && <HoldBtn variant="ghost" icon={<ImageOff size={16} />} onConfirm={() => { close(); void removeImage(); }}
+                hint="Segure para remover a imagem. Os marcadores ficam guardados e voltam se você enviar outra.">Remover imagem</HoldBtn>}
+              <HoldBtn variant="ghost" className="danger-text" icon={<Trash2 size={16} />} onConfirm={remove}
+                hint="Segure para excluir. A imagem, os marcadores e os links deste mapa serão apagados; os elementos ligados continuam existindo.">Excluir mapa</HoldBtn>
+            </>
+          )}
+        </Menu>
       </header>
 
-      <div className="atlas-layout">
+      <div className={`atlas-layout ${image ? 'has-image' : ''}`}>
         <section className={`atlas-main ${over ? 'drop-over' : ''}`} {...zone} aria-label="Imagem do mapa">
           {image === null ? <p className="muted pad">Abrindo o mapa…</p> : image ? (
             <MapViewer
-              ref={viewer} map={m} image={image} maps={maps} selected={selected} onSelect={setSelected} fresh={fresh}
-              onAddPin={addPin} onMovePin={(id, x, y) => setPin(id, { x, y })} onOpenPin={openPin}
-              onEditPin={(p) => { leaveFs(); setEditing(p.id); setSelected(null); }} onDeletePin={deletePin}
-              onSaveScale={(scale) => up({ scale })}
-              tools={<>
-                <Btn size="sm" variant="ghost" icon={<Upload size={15} />} onClick={pickFile} aria-label="Trocar imagem" title="Trocar imagem (também dá para arrastar ou colar)" />
-                <HoldBtn size="sm" variant="ghost" icon={<ImageOff size={15} />} onConfirm={removeImage} aria-label="Remover imagem (segure)" title="Remover imagem"
-                  hint="Segure para remover a imagem. Os marcadores ficam guardados e voltam se você enviar outra." />
-              </>}
+              ref={viewer} map={m} image={image} maps={maps} selected={selected} onSelect={(id) => { setSelected(id); if (id) { setEdit(null); setSheet(false); } }}
+              editing={editingPin?.id ?? null} fresh={fresh} goTo={goTo} brush={brush} autoBrush={DEFAULT_BRUSH} onBrush={setBrush}
+              onAddPin={addPin} onMovePin={(id, x, y) => setPin(id, { x, y })} onAct={act} onSaveScale={(scale) => up({ scale })} onEsc={closeSide}
+              helpOn={help && !editingPin} onHelp={() => { setSelected(null); setSheet(false); if (help && !editingPin) closeHelp(); else { setEdit(null); setHelp(true); } }}
+              listOn={sheet} onList={() => { setSelected(null); setEdit(null); if (help) closeHelp(); setSheet(!sheet); }}
             />
           ) : (
             <NoImage m={m} onPick={pickFile} />
@@ -298,11 +362,16 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
           {over && <div className="atlas-drop-veil" aria-hidden><ImagePlus size={28} /> Solte a imagem ou o link aqui</div>}
         </section>
 
-        <aside className="atlas-side">
-          {editingPin && (
-            <PinEditor key={editingPin.id} p={editingPin} m={m} maps={maps} onChange={(patch) => setPin(editingPin.id, patch)}
-              onDelete={() => deletePin(editingPin)} onClose={() => setEditing(null)} onCreateMap={() => createFor(editingPin)} />
-          )}
+        <aside ref={side} className={`atlas-side ${editingPin || help || sheet ? 'open' : ''}`} aria-label="Detalhes do mapa">
+          {editingPin ? (
+            <PinEditor key={editingPin.id} p={editingPin} m={m} maps={maps} start={edit!.start} fresh={fresh === editingPin.id}
+              onChange={(patch) => setPin(editingPin.id, patch)}
+              onLook={(color, look) => up((c) => ({ pins: c.pins.map((p) => (p.id === editingPin.id ? { ...p, color: color ?? p.color, look: cleanLook(look(p.look ?? {})) } : p)) }))}
+              onBrush={(b) => setBrush({ ...b, look: b.look.text ? { ...b.look, text: nextText(b.look.text) } : b.look })}
+              onDelete={() => deletePin(editingPin)} onDuplicate={() => duplicate(editingPin)} onClose={() => setEdit(null)} onCreateMap={() => createFor(editingPin)} />
+          ) : help && image ? <MapHelp onTry={tool} onClose={closeHelp} /> : <>
+          {image && <PinList m={m} maps={maps} selected={selected} onClose={() => setSheet(false)}
+            onFocus={(p) => { setSheet(false); setGoTo({ id: p.id }); setSelected(p.id); }} onEdit={(p) => { setGoTo({ id: p.id }); openEditor(p.id); }} />}
 
           <section className="block">
             <AutoText label="Descrição" multiline rows={2} value={m.description} saveKey={`${m.id}:desc`} onCommit={(description) => up({ description })} suggest={suggest} placeholder="Região, época, o que os jogadores já conhecem…" />
@@ -317,8 +386,7 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
           <LinksBlock m={m} onAdd={addLink} onRemove={removeLink} onImport={importLink}
             onRename={(id, label) => up((c) => ({ links: c.links.map((l) => (l.id === id ? { ...l, label } : l)) }))} />
 
-          {image && <PinList m={m} maps={maps} selected={selected}
-            onFocus={(p) => { viewer.current?.focusPin(p.id); setSelected(p.id); }} onEdit={(p) => setEditing(p.id)} />}
+          </>}
         </aside>
       </div>
       <input ref={fileInput} type="file" accept="image/*" hidden
@@ -352,7 +420,9 @@ function NoImage({ m, onPick }: { m: CampaignMap; onPick: () => void }) {
         <strong>{m.links.length ? 'Ou envie a imagem para marcar locais aqui' : 'Envie a imagem do mapa'}</strong>
         <span className="muted small">Clique para escolher, arraste um arquivo ou cole com Ctrl+V. Fica guardada no aparelho, funciona offline.</span>
         {!m.links.length && <span className="muted small">Se o mapa mora em outro site, cole o link em "Links".</span>}
+        {m.pins.length > 0 && <span className="small"><strong>{plural(m.pins.length, 'marcador guardado', 'marcadores guardados')}</strong> à espera de uma imagem.</span>}
       </button>
+      <MapHelp />
     </div>
   );
 }
@@ -419,8 +489,8 @@ function LinksBlock({ m, onAdd, onRemove, onRename, onImport }: {
   );
 }
 
-function PinList({ m, maps, selected, onFocus, onEdit }: {
-  m: CampaignMap; maps: CampaignMap[]; selected: Id | null; onFocus: (p: MapPin) => void; onEdit: (p: MapPin) => void;
+function PinList({ m, maps, selected, onFocus, onEdit, onClose }: {
+  m: CampaignMap; maps: CampaignMap[]; selected: Id | null; onClose: () => void; onFocus: (p: MapPin) => void; onEdit: (p: MapPin) => void;
 }) {
   const { byId } = useCampaign();
   const [q, setQ] = useState('');
@@ -428,13 +498,14 @@ function PinList({ m, maps, selected, onFocus, onEdit }: {
     const nq = norm(q.trim());
     return m.pins.map((p) => ({ p, title: pinTitle(p, byId, maps) }))
       .filter((r) => !nq || norm(r.title).includes(nq))
-      .sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'));
+      .sort((a, b) => a.title.localeCompare(b.title, 'pt-BR', { numeric: true }));
   }, [m.pins, byId, maps, q]);
   return (
     <section className="block">
-      <div className="block-head"><h4><PinIcon size={14} /> Marcadores {m.pins.length > 0 && <span className="count">{m.pins.length}</span>}</h4></div>
+      <div className="block-head"><h4><PinIcon size={14} /> Marcadores {m.pins.length > 0 && <span className="count">{m.pins.length}</span>}</h4>
+        <Btn size="sm" variant="ghost" className="only-narrow" icon={<X size={14} />} onClick={onClose} aria-label="Fechar lista" title="Fechar" /></div>
       {m.pins.length === 0 ? (
-        <p className="muted small">Ligue "Editar marcadores" e clique no mapa para marcar locais, personagens ou a entrada de outro mapa.</p>
+        <p className="muted small">Nenhum ainda. Toque em Marcar e depois no mapa para guardar um local, alguém ou a entrada de outro mapa.</p>
       ) : (
         <>
           {m.pins.length > 3 && (
@@ -461,78 +532,6 @@ function PinList({ m, maps, selected, onFocus, onEdit }: {
           </ul>
         </>
       )}
-    </section>
-  );
-}
-
-function PinEditor({ p, m, maps, onChange, onDelete, onClose, onCreateMap }: {
-  p: MapPin; m: CampaignMap; maps: CampaignMap[]; onChange: (patch: Partial<MapPin>) => void;
-  onDelete: () => void; onClose: () => void; onCreateMap: () => void;
-}) {
-  const { byId } = useCampaign();
-  const openEntity = useUI((s) => s.openEntity);
-  const e = p.entityId ? byId.get(p.entityId) : undefined;
-  const [picking, setPicking] = useState(false);
-  const box = useRef<HTMLElement>(null);
-  useEffect(() => { box.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, []);
-  const others = maps.filter((x) => x.id !== m.id).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-  // local ligado que já tem mapa próprio: sugere a ligação (drill-down)
-  const locMap = e?.kind === 'location' && !p.mapId ? others.find((x) => x.locationId === e.id) : undefined;
-  return (
-    <section ref={box} className="block atlas-pin-editor" aria-label="Editar marcador">
-      <div className="block-head">
-        <h4><PinBadge p={p} e={e} size={18} /> Marcador</h4>
-        <Btn size="sm" variant="ghost" icon={<X size={14} />} onClick={onClose} aria-label="Fechar edição do marcador" title="Fechar" />
-      </div>
-      <AutoText label="Rótulo" value={p.label} saveKey={`${m.id}:pin:${p.id}:label`} onCommit={(label) => onChange({ label })}
-        placeholder={e?.name ?? (p.mapId ? maps.find((x) => x.id === p.mapId)?.name : undefined) ?? 'Nome do marcador'} autoFocus={!p.label && !e} />
-
-      <div className="field">
-        <label>Elemento</label>
-        {e && !picking ? (
-          <div className="row gap-sm">
-            <button type="button" className="atlas-entity" onClick={() => openEntity(e.id)} title="Abrir ficha"><Avatar e={e} size={22} /><span className="truncate">{e.name}</span></button>
-            <Btn size="sm" variant="ghost" onClick={() => setPicking(true)}>Trocar</Btn>
-            <Btn size="sm" variant="ghost" icon={<X size={14} />} onClick={() => onChange({ entityId: null })} aria-label="Desligar elemento" title="Desligar elemento" />
-          </div>
-        ) : picking || !p.entityId ? (
-          picking
-            ? <EntityPicker onPick={(x) => { onChange({ entityId: x.id, color: KINDS[x.kind].color }); setPicking(false); }} />
-            : <Btn size="sm" icon={<Plus size={14} />} onClick={() => setPicking(true)}>Ligar a um elemento</Btn>
-        ) : <p className="muted small">Elemento excluído. <button type="button" className="linklike" onClick={() => onChange({ entityId: null })}>Desligar</button></p>}
-      </div>
-
-      <div className="field">
-        <label htmlFor={`pm-${p.id}`}>Leva ao mapa</label>
-        <div className="row gap-sm">
-          <select id={`pm-${p.id}`} className="input grow" value={p.mapId ?? ''} onChange={(ev) => onChange({ mapId: ev.target.value || null })}>
-            <option value="">— nenhum —</option>
-            {others.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>
-          {!p.mapId && <Btn size="sm" variant="ghost" icon={<Plus size={14} />} onClick={onCreateMap} title="Cria um mapa novo (ex.: a cidade deste ponto) e liga a este marcador">Novo</Btn>}
-        </div>
-        {locMap && <Btn size="sm" variant="ghost" icon={<MapIcon size={14} />} onClick={() => onChange({ mapId: locMap.id })}>Ligar ao mapa "{locMap.name}"</Btn>}
-      </div>
-
-      <div className="field">
-        <label>Cor</label>
-        <div className="atlas-colors" role="group" aria-label="Cor do marcador">
-          {PIN_COLORS.map((c) => (
-            <button key={c} type="button" className="atlas-swatch" style={{ background: c }} aria-pressed={p.color === c} aria-label={`Cor ${c}`} title={c} onClick={() => onChange({ color: c })} />
-          ))}
-          {e && (
-            <Btn size="sm" variant="ghost" aria-pressed={p.color === KINDS[e.kind].color} onClick={() => onChange({ color: KINDS[e.kind].color })}
-              title={`Cor do tipo (${KINDS[e.kind].label})`}>Cor do tipo</Btn>
-          )}
-        </div>
-      </div>
-
-      <AutoText label="Nota" multiline rows={2} value={p.note} saveKey={`${m.id}:pin:${p.id}:note`} onCommit={(note) => onChange({ note })} placeholder="O que há aqui, quem guarda, perigo…" />
-      <div className="row gap-sm">
-        <HoldBtn size="sm" variant="danger" icon={<Trash2 size={14} />} onConfirm={onDelete} hint="Segure o botão para excluir o marcador.">Excluir marcador</HoldBtn>
-        <span className="grow" />
-        <Btn size="sm" onClick={onClose}>Pronto</Btn>
-      </div>
     </section>
   );
 }

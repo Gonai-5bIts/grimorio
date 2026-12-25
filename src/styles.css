@@ -547,6 +547,12 @@ select.input { cursor: pointer; }
 }
 .react-flow__edges, .react-flow__edgelabel-renderer { transition: opacity .25s ease; }
 [data-far] .edge-label:not(.sel), .edge-label.faint { opacity: 0; }
+/* chegada no mapa mental */
+.react-flow__node.arrived .mnode { animation: arrived 1.1s var(--ease) .35s 2; }
+@keyframes arrived { 40% { box-shadow: 0 0 0 9px color-mix(in srgb, var(--accent) 45%, transparent); } }
+.map-back { margin-bottom: 40px !important; }
+.map-back .btn { max-width: min(420px, calc(100vw - 40px)); box-shadow: var(--shadow); }
+
 .is-tidying .react-flow__node { transition: transform .5s cubic-bezier(.22, 1, .36, 1); }
 .is-tidying .react-flow__edges, .is-tidying .react-flow__edgelabel-renderer { opacity: 0; transition-duration: .08s; }
 .edge-label.derived { opacity: .7; border-style: dashed; }

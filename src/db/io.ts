@@ -12,6 +12,7 @@ import { localDay } from '../lib/format';
 import { aiGuide } from '../lib/ai-guide';
 import { parseLoose } from '../lib/loose-json';
 import { norm } from '../lib/search';
+import { cleanLook, cleanStyles, isHex } from '../lib/pins';
 import { repairFile, type ImportNote } from './repair';
 import { describeMindMap, isColumnTable, layoutMindMap, pairKey, placeMissing } from '../lib/mindmap';
 
@@ -106,7 +107,6 @@ function sanitizeSession(s: Record<string, any>, i: number, now: number): Sessio
   };
 }
 
-const HEX = /^#[0-9a-f]{6}$/i;
 const unit = (v: unknown) => Math.min(1, Math.max(0, num(v, 0)));
 
 function sanitizeMap(m: Record<string, any>, now: number): CampaignMap {
@@ -121,7 +121,7 @@ function sanitizeMap(m: Record<string, any>, now: number): CampaignMap {
   const pins = (Array.isArray(m.pins) ? m.pins : []).filter(isObj).map((p) => ({
     id: str(p.id) || uid(), x: unit(p.x), y: unit(p.y), label: str(p.label), note: str(p.note),
     entityId: typeof p.entityId === 'string' ? p.entityId : null, mapId: typeof p.mapId === 'string' ? p.mapId : null,
-    color: typeof p.color === 'string' && HEX.test(p.color) ? p.color : '#d9a648',
+    color: isHex(p.color) ? p.color : '#d9a648', ...(cleanLook(p.look) ? { look: cleanLook(p.look) } : {}),
   }));
   return {
     id: str(m.id) || uid(), campaignId: str(m.campaignId), name: str(m.name, 'Mapa'), description: str(m.description),
@@ -190,6 +190,7 @@ export function validateExport(input: unknown): CampaignExport {
     relationTypes: (Array.isArray(c.relationTypes) ? c.relationTypes : [])
       .filter((t: unknown): t is Record<string, any> => isObj(t) && typeof t.id === 'string')
       .map((t: Record<string, any>) => ({ id: t.id, label: str(t.label, 'relacionado a'), color: color(t.color) })),
+    ...(cleanStyles(c.pinStyles, uid).length ? { pinStyles: cleanStyles(c.pinStyles, uid) } : {}),
     createdAt: num(c.createdAt, now), updatedAt: num(c.updatedAt, now),
   };
   return { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: num(v.exportedAt, now), campaign, entities, relationships, sessions, maps, mapaMental: sanitizeMindTree(v.mapaMental) };

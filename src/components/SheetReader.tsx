@@ -6,6 +6,7 @@ import { secretsOf } from '../lib/links';
 import { Markdown } from '../lib/markdown';
 import { go, useRoute } from '../lib/router';
 import { useUI } from '../lib/store';
+import { OnMaps } from './OnMaps';
 import { setSecret, Veil } from './Secrets';
 import { Avatar, Btn } from './ui';
 
@@ -95,6 +96,7 @@ export function SheetReader({ e, conns }: { e: Entity; conns: Connection[] }) {
           </ul>
         </section>
       )}
+      <OnMaps e={e} quiet />
       {cited.length > 0 && (
         <section className="block">
           <h4><Quote size={14} /> Citado em</h4>
