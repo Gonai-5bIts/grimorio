@@ -125,11 +125,11 @@ function Table({ s }: { s: Session }) {
           <section className="panel">
             <h2>Registro ao vivo</h2>
             <form className="row gap-sm" onSubmit={(e) => { e.preventDefault(); addLog(); }}>
-              <input className="input grow" value={log} onChange={(e) => setLog(e.target.value)} placeholder="O que acabou de acontecer? (Enter)" aria-label="Registrar acontecimento" autoFocus={hasKeyboard()} />
+              <input className="input grow" value={log} onChange={(e) => setLog(e.target.value)} placeholder="O que acabou de acontecer?" aria-label="Registrar acontecimento" autoFocus={hasKeyboard()} />
               <Btn type="submit" size="sm" variant="primary" icon={<Send size={14} />} disabled={!log.trim()} aria-label="Registrar" />
             </form>
             {logLines.length === 0
-              ? <p className="muted small">Cada linha vai para as anotações da sessão, com a hora.</p>
+              ? <p className="muted small">Escreva e aperte <kbd>Enter</kbd>. Cada linha vai para as anotações da sessão, com a hora.</p>
               : <ul className="live-log">{[...logLines].reverse().map((l, i) => <li key={logLines.length - i}><Markdown text={l.replace(/^- /, '')} resolve={resolve} open={(e) => openEntity(e.id, true)} /></li>)}</ul>}
           </section>
 

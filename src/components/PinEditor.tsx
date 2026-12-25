@@ -87,7 +87,7 @@ export function PinEditor({ p, m, maps, start, fresh, onChange, onLook, onBrush,
 
       <div className="field"><label>O que o grupo sabe</label><KnownPicker value={p.known} onChange={(known) => onChange({ known })} /></div>
 
-      <AutoText label="Nota" multiline rows={2} value={p.note} saveKey={`${m.id}:pin:${p.id}:note`} onCommit={(note) => onChange({ note })} suggest={suggest} placeholder="O que há aqui, quem guarda, perigo… Digite [[ para citar um elemento." />
+      <AutoText label="Nota" multiline rows={2} value={p.note} saveKey={`${m.id}:pin:${p.id}:note`} onCommit={(note) => onChange({ note })} suggest={suggest} placeholder="O que há aqui, quem guarda, perigo…" />
       <div className="row gap-sm wrap">
         <HoldBtn size="sm" variant="danger" icon={<Trash2 size={14} />} onConfirm={onDelete} hint="Segure o botão para excluir o marcador.">Excluir</HoldBtn>
         <Btn size="sm" variant="ghost" icon={<Copy size={14} />} onClick={onDuplicate} title="Cria outro igual ao lado; se tiver número, segue a contagem">Duplicar</Btn>

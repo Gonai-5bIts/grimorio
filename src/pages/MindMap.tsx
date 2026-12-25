@@ -380,7 +380,9 @@ function MapInner() {
           ))}
         </div>
       )}
-      <p className="map-hint">Clique: abrir ficha · Duplo clique no nome: renomear · Arraste a bolinha: conectar · Delete: excluir · Duplo clique no fundo: criar</p>
+      <ul className="map-hint" aria-label="Como usar o mapa mental">
+        <li><b>Clique</b> abre a ficha</li><li><b>Arraste a bolinha</b> liga duas fichas</li><li><b>Duplo clique no nome</b> renomeia</li><li><b>Duplo clique no fundo</b> cria</li><li><b>Delete</b> exclui</li>
+      </ul>
     </div>
   );
 }

@@ -504,7 +504,8 @@ select.input { cursor: pointer; }
 .edge-editor { margin-top: 64px !important; width: 280px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow); animation: rise .16s var(--ease); }
 .map-empty { display: flex; align-items: center; gap: 12px; max-width: 520px; margin-top: 70px !important; padding: 14px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text-2); font-size: .9rem; }
 .map-empty svg { color: var(--accent); flex: none; }
-.map-hint { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); font-size: .72rem; color: var(--muted); pointer-events: none; white-space: nowrap; background: color-mix(in srgb, var(--bg) 80%, transparent); padding: 3px 10px; border-radius: 99px; }
+.map-hint { position: absolute; bottom: 12px; left: 70px; right: 235px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; list-style: none; margin: 0; padding: 0; pointer-events: none; font-size: .82rem; color: var(--text-2); }
+.map-hint li { white-space: nowrap; background: var(--surface); border: 1px solid var(--line-2); border-radius: 7px; padding: 4px 10px; } .map-hint b { color: var(--text); font-weight: 600; }
 .quick-menu { position: absolute; z-index: 10; display: flex; flex-direction: column; padding: 4px; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: var(--shadow); min-width: 160px; transform-origin: top left; animation: sprout .3s var(--spring-soft); }
 .quick-menu button { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 7px 10px; border-radius: 6px; cursor: pointer; font-size: .88rem; text-align: left; }
 .quick-menu button svg { color: color-mix(in srgb, var(--k) var(--kpct), var(--kmix)); }
@@ -700,6 +701,16 @@ details.panel > summary::after { content: 'mostrar'; margin-left: 10px; font-siz
 
 /* links [[Nome]]: sugestões ao digitar */
 .autotext-wrap { position: relative; }
+/* o que dá para fazer com o texto, à vista: nada de comando escondido no texto apagado do campo */
+.text-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 28px; } .text-tools > label { font-size: .76rem; color: var(--text-2); font-weight: 500; letter-spacing: .02em; }
+.format-tools { gap: 1px; flex-wrap: wrap; } .format-tools .tool-btn { padding: 0 5px; gap: 4px; font-size: .8rem; }
+.tool-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 30px; height: 28px; padding: 0 7px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--text-2); font: inherit; font-size: .82rem; cursor: pointer; transition: background .15s, color .15s, border-color .15s, transform .12s; }
+.tool-btn:hover { background: var(--surface-2); color: var(--text); } .tool-btn:active { transform: translateY(1px); }
+.cite-btn { margin-left: auto; padding: 0 10px; color: var(--accent); font-weight: 500; border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.cite-btn:hover, .cite-btn[aria-expanded="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.quiet-tools .cite-btn { border-color: transparent; background: none; } .quiet-tools:is(:hover, :focus-within) .cite-btn { border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.link-suggest li.suggest-tip, .link-suggest li.suggest-tip:hover { padding: 4px 9px 6px; font-size: .8rem; color: var(--text-2); background: none; cursor: default; }
+.tip { font-size: .92rem; color: var(--text-2); } .tip kbd, .muted kbd { color: var(--text); border-color: var(--line-2); }
 .link-suggest { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); max-width: 320px; list-style: none; margin: 0; padding: 4px; background: var(--surface-2); border: 1px solid var(--line-2); border-radius: var(--radius-sm); box-shadow: var(--shadow); transform-origin: top left; animation: sprout .24s var(--spring-soft); }
 .link-suggest li { padding: 6px 9px; border-radius: 5px; cursor: pointer; font-size: .88rem; }
 .link-suggest li[aria-selected="true"], .link-suggest li:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--tag-ink); }

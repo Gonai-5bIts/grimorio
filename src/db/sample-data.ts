@@ -34,7 +34,7 @@ Esta campanha é sua para fuçar. Mude, apague, estrague: dá para pôr outra ig
 
 ## Um passeio rápido
 - **Fichas:** abra [[Lira Vensk]]. Ela tem retrato, segredos com pistas e ligações com meia cidade.
-- **Links:** todo nome sublinhado abre uma ficha. Para criar um, digite dois colchetes e o nome dentro de qualquer texto.
+- **Links:** todo nome sublinhado abre uma ficha. Para criar um, use o botão Citar ficha, em cima dos campos de texto.
 - **Mapa mental:** veja quem se liga a quem. Arraste de uma ficha até outra para criar uma ligação.
 - **Mapas:** o da costa abre o da cidade e o da [[Ruína da Chama]]. Os números marcam um caminho.
 - **Sessões:** três já foram jogadas, com resumo, e três estão planejadas.

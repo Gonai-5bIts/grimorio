@@ -177,8 +177,7 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
                 </div>
               : <>
                   <AutoText multiline rows={8} value={e.content} saveKey={`${e.id}:content`} onCommit={(content) => up({ content })} suggest={suggest}
-                    placeholder={'Escreva livremente.\n# Título   - lista   **negrito**   *itálico*   > citação\n[[Nome de um elemento]] cria um link para ele.'} />
-                  <p className="hint">Dica: digite <code>[[</code> para citar outro elemento.</p>
+                    format ariaLabel="Conteúdo" placeholder="Escreva livremente. Os botões acima formatam o texto." />
                 </>}
           </section>
         )}
@@ -193,7 +192,7 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
               ? <RefField key={f.key} label={f.label} kind={f.ref} self={e.id} value={e.fields[f.key] ?? ''}
                   onChange={(v) => up((c) => ({ fields: { ...c.fields, [f.key]: v } }))} />
               : <AutoText key={f.key} label={f.label} multiline={f.multiline} rows={2} value={e.fields[f.key] ?? ''}
-                  className={f.multiline ? 'span2' : ''} saveKey={`${e.id}:f:${f.key}`}
+                  suggest={f.multiline ? suggest : undefined} className={f.multiline ? 'span2 quiet-tools' : ''} saveKey={`${e.id}:f:${f.key}`}
                   onCommit={(v) => up((c) => ({ fields: { ...c.fields, [f.key]: v } }))} />)}
           </section>
         )}

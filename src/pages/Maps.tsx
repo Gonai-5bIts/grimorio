@@ -151,7 +151,7 @@ function MapList({ maps }: { maps: CampaignMap[] }) {
             Envie a imagem de um mapa e marque nele locais, personagens e outros mapas (reino › cidade › taverna).
             Se o mapa mora em outro site, guarde o link aqui e abra com um clique.
           </p>
-          <p className="muted small">Dica: arraste uma imagem para esta tela ou cole com Ctrl+V para criar um mapa na hora.</p>
+          <p className="tip">Também dá para arrastar uma imagem para esta tela ou colar com <kbd>Ctrl</kbd> + <kbd>V</kbd>.</p>
           <Btn variant="primary" icon={<Plus size={16} />} onClick={() => create()}>Criar o primeiro</Btn>
           <MapHelp />
         </Empty>
@@ -472,7 +472,8 @@ function NoImage({ m, onPick }: { m: CampaignMap; onPick: () => void }) {
       <button type="button" className="atlas-dropzone" onClick={onPick}>
         <ImagePlus size={30} />
         <strong>{m.links.length ? 'Ou envie a imagem para marcar locais aqui' : 'Envie a imagem do mapa'}</strong>
-        <span className="muted small">Clique para escolher, arraste um arquivo ou cole com Ctrl+V. Fica guardada no aparelho, funciona offline.</span>
+        <span className="tip">Clique para escolher, arraste um arquivo ou cole com <kbd>Ctrl</kbd> + <kbd>V</kbd>.</span>
+        <span className="muted small">Fica guardada no aparelho e funciona sem internet.</span>
         {!m.links.length && <span className="muted small">Se o mapa mora em outro site, cole o link em "Links".</span>}
         {m.pins.length > 0 && <span className="small"><strong>{plural(m.pins.length, 'marcador guardado', 'marcadores guardados')}</strong> à espera de uma imagem.</span>}
       </button>

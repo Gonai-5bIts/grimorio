@@ -1,7 +1,7 @@
 import {
   forwardRef, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode,
 } from 'react';
-import { X, ImagePlus, Trash2 } from 'lucide-react';
+import { Bold, Heading, ImagePlus, Italic, Link2, List, Quote, Trash2, X } from 'lucide-react';
 import type { Entity, EntityKind } from '../db/types';
 import { KINDS } from '../lib/kinds';
 import { debounced } from '../lib/save';
@@ -62,14 +62,15 @@ export function Avatar({ e, size = 40 }: { e: Pick<Entity, 'kind' | 'image' | 'n
 }
 
 /** Campo de texto com salvamento automático (debounce + ao sair do campo).
- *  Com `suggest`, digitar "[[" abre a lista de elementos para criar um link.
+ *  Com `suggest`, o botão "Citar ficha" (ou digitar "[[") abre a lista de elementos para criar um link.
+ *  Com `format`, aparecem também os botões de título, lista, negrito, itálico e citação.
  *  Com `fallback`, sair do campo vazio põe esse texto (nome obrigatório). */
 export function AutoText({
-  value, onCommit, saveKey, multiline, label, placeholder, className = '', rows = 3, autoFocus, inputClass = '', suggest, ariaLabel, list, fallback, type,
+  value, onCommit, saveKey, multiline, label, placeholder, className = '', rows = 3, autoFocus, inputClass = '', suggest, format, ariaLabel, list, fallback, type,
 }: {
   value: string; onCommit: (v: string) => void; saveKey: string; multiline?: boolean; label?: string;
   placeholder?: string; className?: string; rows?: number; autoFocus?: boolean; inputClass?: string;
-  suggest?: (q: string) => string[]; ariaLabel?: string; list?: string; fallback?: string; type?: 'date';
+  suggest?: (q: string) => string[]; format?: boolean; ariaLabel?: string; list?: string; fallback?: string; type?: 'date';
 }) {
   const [v, setV] = useState(value);
   const focused = useRef(false);
@@ -78,7 +79,8 @@ export function AutoText({
   const restored = useUI((s) => s.restored);
   useEffect(() => { if (!focused.current) setV(value); latest.current = value; }, [value, restored]);
   const [sug, setSug] = useState<{ start: number; end: number; items: string[]; active: number } | null>(null);
-  const caretAfter = useRef<number | null>(null);
+  const selAfter = useRef<[number, number] | null>(null);
+  const byButton = useRef(0); // quantos caracteres o botão pôs ("[[" e às vezes um espaço): se a pessoa desistir, eles saem
   const el = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const commitLater = (nv: string) => debounced(saveKey, () => { if (nv !== latest.current) onCommit(nv); });
   const look = (text: string, caret: number) => {
@@ -86,20 +88,60 @@ export function AutoText({
     const items = p ? suggest!(p.query).slice(0, 6) : [];
     setSug(p && items.length ? { start: p.start, end: caret, items, active: 0 } : null);
   };
+  const put = (nv: string, a: number, b = a) => { selAfter.current = [a, b]; setV(nv); commitLater(nv); el.current?.focus(); };
+  /** Abre a lista de fichas no lugar do cursor. */
+  const cite = () => {
+    const t = el.current; if (!t || !suggest) return;
+    if (sug) { drop(); return; }
+    const items = suggest('').slice(0, 6);
+    if (!items.length) { useUI.getState().toast('Ainda não há ficha para citar. Crie uma na Biblioteca.', 'info'); return; }
+    const at = focused.current ? t.selectionEnd ?? v.length : v.length; // sem cursor no campo, vai para o fim do texto
+    const gap = at && !/\s|\(/.test(v[at - 1]) ? ' ' : '';
+    const start = at + gap.length + 2;
+    byButton.current = gap.length + 2;
+    put(`${v.slice(0, at)}${gap}[[${v.slice(at)}`, start);
+    setSug({ start, end: start, items, active: 0 });
+  };
+  /** Fecha a lista. Se o botão a abriu e nada foi digitado, tira os colchetes. */
+  const drop = () => {
+    if (sug && byButton.current && sug.end === sug.start && v.slice(sug.start - 2, sug.start) === '[[') {
+      const at = sug.start - byButton.current;
+      const nv = v.slice(0, at) + v.slice(sug.start);
+      if (focused.current) selAfter.current = [at, at];
+      setV(nv); commitLater(nv);
+    }
+    byButton.current = 0; setSug(null);
+  };
+  /** Negrito e itálico abraçam o trecho; título, lista e citação valem para as linhas escolhidas. Clicar de novo tira. */
+  const wrap = (m: string) => {
+    const t = el.current; if (!t) return;
+    const [a, b] = [t.selectionStart ?? 0, t.selectionEnd ?? 0]; const s = v.slice(a, b); const n = m.length;
+    if (s && v.slice(a - n, a) === m && v.slice(b, b + n) === m) { put(v.slice(0, a - n) + s + v.slice(b + n), a - n, b - n); return; }
+    const x = s || 'texto';
+    put(v.slice(0, a) + m + x + m + v.slice(b), a + n, a + n + x.length);
+  };
+  const prefix = (m: string) => {
+    const t = el.current; if (!t) return;
+    const a = v.lastIndexOf('\n', (t.selectionStart ?? 0) - 1) + 1; const e0 = v.indexOf('\n', t.selectionEnd ?? 0); const b = e0 < 0 ? v.length : e0;
+    const lines = v.slice(a, b).split('\n'); const on = lines.every((l) => l.startsWith(m));
+    const nl = lines.map((l) => (on ? l.slice(m.length) : m + l.replace(/^(#{1,3} |- |> )/, ''))).join('\n');
+    put(v.slice(0, a) + nl + v.slice(b), a + nl.length);
+  };
   const change = (nv: string, caret: number) => { setV(nv); commitLater(nv); look(nv, caret); };
   const pick = (name: string) => {
     if (!sug) return;
     const rest = v.slice(sug.end);
     const tail = rest.startsWith(']]') ? '' : ']]';
     const nv = v.slice(0, sug.start) + name + tail + rest;
-    caretAfter.current = sug.start + name.length + 2;
-    setSug(null); setV(nv); commitLater(nv);
+    byButton.current = 0; setSug(null); put(nv, sug.start + name.length + 2);
   };
   useEffect(() => {
-    if (caretAfter.current == null || !el.current) return;
-    el.current.setSelectionRange(caretAfter.current, caretAfter.current); caretAfter.current = null;
+    if (!selAfter.current || !el.current) return;
+    el.current.setSelectionRange(...selAfter.current); selAfter.current = null;
   }, [v]);
   const listId = `${id}-links`;
+  const listing = !!sug;
+  useEffect(() => { if (listing) document.getElementById(listId)?.scrollIntoView({ block: 'nearest' }); }, [listing, listId]); // perto do fim da tela a lista ficaria cortada
   const common = {
     id, value: v, placeholder, autoFocus, className: `input ${inputClass}`, 'aria-label': ariaLabel,
     onFocus: (ev: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -107,7 +149,7 @@ export function AutoText({
       if (autoFocus) ev.target.select(); // nome provisório: digitar já substitui
     },
     onBlur: () => {
-      focused.current = false; setSug(null);
+      focused.current = false; drop();
       if (fallback && !v.trim()) { setV(fallback); commitLater(fallback); }
     },
     onChange: (ev: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => change(ev.target.value, ev.target.selectionStart ?? ev.target.value.length),
@@ -117,7 +159,7 @@ export function AutoText({
       if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
         ev.preventDefault(); setSug({ ...sug, active: (sug.active + (ev.key === 'ArrowDown' ? 1 : n - 1)) % n });
       } else if (ev.key === 'Enter' || ev.key === 'Tab') { ev.preventDefault(); pick(sug.items[sug.active]); }
-      else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); setSug(null); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); drop(); }
     },
     ...(suggest ? { 'aria-autocomplete': 'list' as const, 'aria-controls': sug ? listId : undefined, 'aria-activedescendant': sug ? `${listId}-${sug.active}` : undefined } : {}),
   };
@@ -128,11 +170,25 @@ export function AutoText({
   }, [v, multiline, type]);
   return (
     <div className={`field ${className}`}>
-      {label && <label htmlFor={id}>{label}</label>}
+      {suggest && multiline ? (
+        <div className="text-tools">
+          {label && <label htmlFor={id}>{label}</label>}
+          {format && (
+            <div className="row format-tools" role="group" aria-label="Formatar o texto">
+              {([[Heading, 'Título', 'Transforma a linha em título', () => prefix('# ')], [List, 'Lista', 'Transforma as linhas em lista', () => prefix('- ')], [Bold, 'Negrito', 'Destaca o trecho selecionado', () => wrap('**')], [Italic, 'Itálico', 'Inclina o trecho selecionado', () => wrap('*')], [Quote, 'Citação', 'Põe a linha em destaque, como uma fala ou um bilhete', () => prefix('> ')]] as const).map(([I, name, tip, run]) => (
+                <button key={name} type="button" className="tool-btn" aria-label={name} title={`${name}: ${tip}`} onMouseDown={(ev) => ev.preventDefault()} onClick={run}><I size={14} /> {name}</button>
+              ))}
+            </div>
+          )}
+          <button type="button" className="tool-btn cite-btn" aria-expanded={!!sug} title="Põe no texto o nome de um personagem, local ou outra ficha. Quem ler pode clicar nele para abrir. Atalho: digite [["
+            onMouseDown={(ev) => ev.preventDefault()} onClick={cite}><Link2 size={15} /> Citar ficha</button>
+        </div>
+      ) : label && <label htmlFor={id}>{label}</label>}
       <div className="autotext-wrap">
         {multiline ? <textarea ref={el} rows={rows} {...common} /> : <input ref={el} type={type} list={list} {...common} />}
         {sug && (
-          <ul className="link-suggest" id={listId} role="listbox" aria-label="Elementos para citar">
+          <ul className="link-suggest" id={listId} role="listbox" aria-label="Fichas para citar" onAnimationEnd={(ev) => ev.currentTarget.scrollIntoView({ block: 'nearest' })}>
+            <li className="suggest-tip" role="presentation" onMouseDown={(ev) => ev.preventDefault()}>Escolha, ou digite o nome para procurar</li>
             {sug.items.map((n, i) => (
               <li key={n} id={`${listId}-${i}`} role="option" aria-selected={i === sug.active}
                 onMouseDown={(ev) => { ev.preventDefault(); pick(n); }}>{n}</li>
