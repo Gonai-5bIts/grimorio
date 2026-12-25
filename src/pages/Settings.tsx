@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Download, Plus, X, RotateCcw, Save, HardDrive } from 'lucide-react';
+import { CoverDialog } from '../components/home/CoverDialog';
+import { Download, ImageIcon, Plus, X, RotateCcw, Save, HardDrive } from 'lucide-react';
 import { db } from '../db/db';
 import { useCampaign } from '../lib/campaign';
 import { useUI } from '../lib/store';
@@ -15,6 +17,7 @@ import { AutoText, Btn } from '../components/ui';
 export function SettingsPage() {
   const { campaign, relationships } = useCampaign();
   const { toast } = useUI();
+  const [covering, setCovering] = useState(false);
   const backups = useLiveQuery(() => db.backups.where('campaignId').equals(campaign.id).reverse().sortBy('createdAt'), [campaign.id]);
   const storage = useLiveQuery(async () => {
     const est = await navigator.storage?.estimate?.();
@@ -36,7 +39,13 @@ export function SettingsPage() {
           <AutoText label="Sistema" value={campaign.system} saveKey="c:system" onCommit={(system) => up({ system })} placeholder="Opcional" />
           <AutoText label="Premissa" multiline className="span2" value={campaign.description} saveKey="c:desc" onCommit={(description) => up({ description })} />
         </div>
+        <div className="row gap wrap">
+          <Btn icon={<ImageIcon size={16} />} onClick={() => setCovering(true)}>Mudar capa</Btn>
+          <span className="muted small">A imagem do cartão desta campanha na tela inicial: uma sua, um mapa ou a constelação.</span>
+        </div>
       </section>
+
+      {covering && <CoverDialog campaignId={campaign.id} close={() => setCovering(false)} />}
 
       <section className="panel">
         <div className="block-head">

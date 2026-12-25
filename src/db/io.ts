@@ -1,7 +1,7 @@
 import { db } from './db';
 import { safeUrl, uid } from './repo';
 import {
-  EXPORT_FORMAT, EXPORT_VERSION, type Backup, type Campaign, type CampaignExport, type CampaignMap, type MapImage, type Entity, type EntityImage, type Id,
+  EXPORT_FORMAT, EXPORT_VERSION, type Backup, type CampaignCover, type CampaignExport, type CampaignMap, type MapImage, type Entity, type EntityImage, type Id,
   type MindTree, type MindTreeNode, type Relationship, type Session,
 } from './types';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
@@ -31,7 +31,8 @@ export async function exportCampaign(campaignId: Id): Promise<CampaignExport> {
   // o arquivo continua com a imagem dentro de cada elemento (formato inalterado)
   const img = new Map(images.map((i) => [i.id, i.data]));
   return {
-    format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: Date.now(), campaign,
+    format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: Date.now(),
+    campaign: campaign.cover?.kind === 'image' && img.get(campaignId) ? { ...campaign, coverImage: img.get(campaignId) } : campaign,
     entities: entities.map((e) => ({ ...e, image: img.get(e.id) ?? '' })), relationships, sessions,
     maps: maps.map((m) => ({ ...m, image: mimg.get(m.id) ?? '' })),
   };
@@ -192,13 +193,17 @@ export function validateExport(input: unknown): CampaignExport {
   });
   const c = v.campaign;
   const party = isObj(c.party) && mids.has(c.party.mapId) ? { mapId: c.party.mapId as Id, x: unit(c.party.x), y: unit(c.party.y) } : null;
-  const campaign: Campaign = {
+  const coverImage = safeImage(c.coverImage);
+  const cover = isObj(c.cover) && (c.cover.kind === 'stars' || (c.cover.kind === 'map' && mids.has(c.cover.mapId)) || (c.cover.kind === 'image' && coverImage))
+    ? { kind: c.cover.kind, ...(c.cover.kind === 'map' ? { mapId: c.cover.mapId as Id } : {}), x: unit(num(c.cover.x, 0.5)), y: unit(num(c.cover.y, 0.5)) } as CampaignCover : null;
+  const campaign: CampaignExport['campaign'] = {
     id: str(c.id), name: c.name, description: str(c.description), system: str(c.system),
     relationTypes: (Array.isArray(c.relationTypes) ? c.relationTypes : [])
       .filter((t: unknown): t is Record<string, any> => isObj(t) && typeof t.id === 'string')
       .map((t: Record<string, any>) => ({ id: t.id, label: str(t.label, 'relacionado a'), color: color(t.color) })),
     ...(cleanStyles(c.pinStyles, uid).length ? { pinStyles: cleanStyles(c.pinStyles, uid) } : {}),
     ...(party ? { party } : {}),
+    ...(cover ? { cover } : {}), ...(cover?.kind === 'image' ? { coverImage } : {}),
     createdAt: num(c.createdAt, now), updatedAt: num(c.updatedAt, now),
   };
   return { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: num(v.exportedAt, now), campaign, entities, relationships, sessions, maps, mapaMental: sanitizeMindTree(v.mapaMental) };
@@ -300,9 +305,12 @@ async function importCampaignRaw(data: CampaignExport, nameSuffix: string): Prom
     linkedIds: s.linkedIds.map((x) => map.get(x)).filter(Boolean) as Id[],
   }));
 
+  const { coverImage, ...campaign } = data.campaign;
+  if (coverImage) images.push({ id: campaignId, campaignId, data: coverImage, updatedAt: Date.now() });
+  const cover = campaign.cover && { ...campaign.cover, ...(campaign.cover.mapId ? { mapId: mapIds.get(campaign.cover.mapId)! } : {}), at: Date.now() };
   await db.transaction('rw', [db.campaigns, db.entities, db.images, db.relationships, db.sessions, db.maps, db.mapImages], async () => {
     await db.campaigns.add({
-      ...data.campaign, id: campaignId, relationTypes: relTypes,
+      ...campaign, ...(cover ? { cover } : {}), id: campaignId, relationTypes: relTypes,
       ...(data.campaign.party ? { party: { ...data.campaign.party, mapId: mapIds.get(data.campaign.party.mapId)! } } : {}),
       name: data.campaign.name + nameSuffix, updatedAt: Date.now(),
     });

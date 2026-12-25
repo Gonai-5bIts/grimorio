@@ -1,7 +1,7 @@
 import { withoutHistory } from '../lib/history';
 import { db } from './db';
 import type {
-  Campaign, CampaignMap, Entity, EntityKind, Id, Relationship, Session,
+  Campaign, CampaignCover, CampaignMap, Entity, EntityKind, Id, Relationship, Session,
 } from './types';
 import { DEFAULT_RELATION_TYPES, KINDS } from '../lib/kinds';
 import { linkKey, renameInText, secretsOf } from '../lib/links';
@@ -33,6 +33,15 @@ export const updateCampaign = (id: Id, patch: Patch<Campaign>) =>
   db.transaction('rw', db.campaigns, async () => {
     const c = await db.campaigns.get(id);
     if (c) await db.campaigns.update(id, { ...resolvePatch(patch, c), updatedAt: now() });
+  });
+
+/** Troca a capa. `image` só vale para a capa de imagem; nas outras, a imagem antiga sai do banco. */
+export const setCover = (id: Id, cover: CampaignCover | null, image = '') =>
+  db.transaction('rw', [db.campaigns, db.images], async () => {
+    if (!(await db.campaigns.get(id))) return;
+    if (cover?.kind === 'image' && !image) throw new Error('Escolha uma imagem para a capa.');
+    await writeImage({ id, campaignId: id }, cover?.kind === 'image' ? image : '');
+    await db.campaigns.update(id, { cover, updatedAt: now() });
   });
 
 export const deleteCampaign = (id: Id) => withoutHistory(() => deleteCampaignRaw(id));

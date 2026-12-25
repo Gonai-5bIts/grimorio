@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import { Download, Settings, Trash2 } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Download, ImageIcon, Settings, Trash2 } from 'lucide-react';
 import { downloadCampaign, slug } from '../../db/io';
 import { deleteCampaign } from '../../db/repo';
 import { plural } from '../../lib/format';
@@ -10,8 +11,9 @@ import { saved } from '../../lib/save';
 import { useUI } from '../../lib/store';
 import { motionLevel } from '../../lib/theme';
 import { HoldBtn, ProgressBtn } from '../motion';
-import { relTime } from '../ui';
+import { Btn, relTime } from '../ui';
 import { SkyCover } from './Constellation';
+import { CoverDialog, framing } from './CoverDialog';
 
 /** Inclina de leve para o lado do mouse, com a capa andando um pouco mais que a moldura. */
 const tilt = (e: PointerEvent<HTMLElement>) => {
@@ -26,7 +28,7 @@ export function CampaignCard({ g, i }: { g: Glance; i: number }) {
   const c = g.campaign;
   const toast = useUI((s) => s.toast);
   const ref = useRef<HTMLLIElement>(null);
-  const [seen, setSeen] = useState(false);
+  const [seen, setSeen] = useState(false); const [choosing, setChoosing] = useState(false);
   useEffect(() => {
     const io = new IntersectionObserver(([x]) => { if (x.isIntersecting) { setSeen(true); io.disconnect(); } }, { rootMargin: '200px' });
     io.observe(ref.current!);
@@ -40,7 +42,7 @@ export function CampaignCard({ g, i }: { g: Glance; i: number }) {
         <a href={href(c.id, 'visao')} className="ccard-link" onClick={(e) => { if (plainClick(e)) { e.preventDefault(); openCampaign(box.current, c.id, 'visao'); } }}>
           <span className="ccard-cover" aria-hidden>
             {seen && <SkyCover sky={g.sky} />}
-            {cover && <img src={cover} alt="" className="ccard-map" />}
+            {cover && <img src={cover} alt="" className="ccard-map" style={framing(g.cover)} />}
           </span>
           <span className="ccard-text">
             <h3>{c.name}</h3>
@@ -50,6 +52,7 @@ export function CampaignCard({ g, i }: { g: Glance; i: number }) {
           </span>
         </a>
         <div className="ccard-tools">
+          <Btn size="sm" variant="ghost" icon={<ImageIcon size={15} />} aria-label={`Mudar a capa de ${c.name}`} title="Mudar a capa: sua imagem, um mapa ou a constelação" onClick={() => setChoosing(true)} />
           <a className="btn btn-ghost btn-sm btn-icon" href={href(c.id, 'config')} aria-label={`Configurações de ${c.name}`} onClick={(e) => { if (plainClick(e)) { e.preventDefault(); openCampaign(e.currentTarget, c.id, 'config'); } }} title="Configurações desta campanha: nome, sistema, tipos de ligação e backups"><Settings size={15} /></a>
           <ProgressBtn size="sm" variant="ghost" icon={<Download size={15} />} title="Exportar: baixa um arquivo com a campanha inteira, para guardar ou mandar a alguém" aria-label={`Exportar ${c.name}`}
             run={() => downloadCampaign(c.id, `${slug(c.name)}.json`)} />
@@ -63,6 +66,7 @@ export function CampaignCard({ g, i }: { g: Glance; i: number }) {
             }} />
         </div>
       </div>
+      {choosing && createPortal(<CoverDialog campaignId={c.id} close={() => setChoosing(false)} />, document.body)}
     </li>
   );
 }

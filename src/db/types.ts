@@ -38,9 +38,18 @@ export interface Campaign {
   system: string; // texto livre: o app não depende de sistema
   relationTypes: RelationType[];
   pinStyles?: PinStyle[]; // modelos de marcador salvos pelo mestre
+  cover?: CampaignCover | null; // capa na tela inicial; sem isto, o app escolhe
   party?: PartySpot | null; // onde o grupo está agora: um lugar só na campanha
   createdAt: number;
   updatedAt: number;
+}
+
+/** Capa do cartão na tela inicial. A imagem enviada mora na tabela images, com o id da campanha. */
+export interface CampaignCover {
+  kind: 'stars' | 'map' | 'image';
+  mapId?: Id;
+  x?: number; y?: number; // enquadramento, de 0 a 1; sem isto, o meio
+  at?: number; // quando foi salva: renova a miniatura
 }
 
 export interface RelationType {
@@ -204,7 +213,7 @@ export interface CampaignExport {
   format: typeof EXPORT_FORMAT;
   version: number;
   exportedAt: number;
-  campaign: Campaign;
+  campaign: Campaign & { coverImage?: string }; // a imagem da capa vai junto no arquivo
   entities: Entity[];
   relationships: Relationship[];
   sessions: Session[];
