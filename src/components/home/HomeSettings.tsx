@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { HardDrive, HelpCircle, Palette, Settings, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { requestPersistence } from '../../db/db';
 import { downloadAll } from '../../db/io';
+import { setDeleteChoice, useDeleteChoice, type DeleteChoice } from '../../lib/delete-choice';
 import { openSample } from '../../lib/open-campaign';
 import { useUI } from '../../lib/store';
 import { setMotion, setTheme, useLook, type Motion, type ThemePref } from '../../lib/theme';
@@ -72,7 +73,14 @@ function Storage() {
   );
 }
 
+const DELETES: { v: DeleteChoice; label: string; about: string }[] = [
+  { v: 'ask', label: 'Perguntar', about: 'Clicar na lixeira abre uma pergunta: guardar um backup ou excluir direto.' },
+  { v: 'backup', label: 'Com backup', about: 'Sem pergunta: segurar a lixeira baixa um backup e exclui.' },
+  { v: 'direct', label: 'Sem backup', about: 'Sem pergunta: segurar a lixeira exclui direto. Não dá para desfazer.' },
+];
+
 function Data() {
+  const choice = useDeleteChoice((s) => s.choice);
   return (
     <>
       <p className="muted small">Suas campanhas moram só neste navegador. Nada vai para a internet, então a cópia de segurança é com você.</p>
@@ -85,6 +93,7 @@ function Data() {
           <ImportBtn>Importar arquivo</ImportBtn>
         </div>
       </section>
+      <Choice title="Ao excluir uma campanha" options={DELETES} value={choice} set={setDeleteChoice} />
       <Storage />
     </>
   );

@@ -1,19 +1,17 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, ImageIcon, Settings, Trash2 } from 'lucide-react';
+import { Download, ImageIcon, Settings } from 'lucide-react';
 import { downloadCampaign, slug } from '../../db/io';
-import { deleteCampaign } from '../../db/repo';
 import { plural } from '../../lib/format';
 import { useCover, type Glance } from '../../lib/home';
 import { openCampaign, plainClick } from '../../lib/open-campaign';
 import { href } from '../../lib/router';
-import { saved } from '../../lib/save';
-import { useUI } from '../../lib/store';
 import { motionLevel } from '../../lib/theme';
-import { HoldBtn, ProgressBtn } from '../motion';
+import { ProgressBtn } from '../motion';
 import { Btn, relTime } from '../ui';
 import { SkyCover } from './Constellation';
 import { CoverDialog, framing } from './CoverDialog';
+import { DeleteCampaign } from './DeleteCampaign';
 
 /** Inclina de leve para o lado do mouse, com a capa andando um pouco mais que a moldura. */
 const tilt = (e: PointerEvent<HTMLElement>) => {
@@ -26,7 +24,6 @@ const flat = (e: PointerEvent<HTMLElement>) => { e.currentTarget.style.removePro
 
 export function CampaignCard({ g, i }: { g: Glance; i: number }) {
   const c = g.campaign;
-  const toast = useUI((s) => s.toast);
   const ref = useRef<HTMLLIElement>(null);
   const [seen, setSeen] = useState(false); const [choosing, setChoosing] = useState(false);
   useEffect(() => {
@@ -56,14 +53,7 @@ export function CampaignCard({ g, i }: { g: Glance; i: number }) {
           <a className="btn btn-ghost btn-sm btn-icon" href={href(c.id, 'config')} aria-label={`Configurações de ${c.name}`} onClick={(e) => { if (plainClick(e)) { e.preventDefault(); openCampaign(e.currentTarget, c.id, 'config'); } }} title="Configurações desta campanha: nome, sistema, tipos de ligação e backups"><Settings size={15} /></a>
           <ProgressBtn size="sm" variant="ghost" icon={<Download size={15} />} title="Exportar: baixa um arquivo com a campanha inteira, para guardar ou mandar a alguém" aria-label={`Exportar ${c.name}`}
             run={() => downloadCampaign(c.id, `${slug(c.name)}.json`)} />
-          <HoldBtn size="sm" variant="ghost" icon={<Trash2 size={15} />} title="Excluir campanha" aria-label={`Excluir ${c.name} (segure)`}
-            hint="Segure para excluir a campanha inteira deste navegador. Um arquivo JSON com tudo é baixado antes, por segurança."
-            onConfirm={async () => {
-              await downloadCampaign(c.id, `${slug(c.name)}-antes-de-excluir.json`);
-              if (!(await saved(() => deleteCampaign(c.id)))) return;
-              toast('Campanha excluída. A cópia em JSON foi baixada.', 'info');
-              document.getElementById('campanhas')?.focus({ preventScroll: true }); // o cartão sumiu: o teclado não pode ficar perdido
-            }} />
+          <DeleteCampaign c={c} />
         </div>
       </div>
       {choosing && createPortal(<CoverDialog campaignId={c.id} close={() => setChoosing(false)} />, document.body)}

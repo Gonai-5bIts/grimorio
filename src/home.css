@@ -110,6 +110,12 @@
 .hs .panel { padding: 0; border: 0; background: none; }
 .hs .panel > h2 { font-size: .98rem; }
 
+/* excluir campanha */
+.modal.del { width: min(480px, 100%); outline: none; } .modal.del h2 { align-items: flex-start; overflow-wrap: anywhere; } .modal.del h2 svg { flex: none; margin-top: 4px; }
+.modal.del p.small { font-size: .84rem; color: var(--muted); }
+.del-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; } .del-actions .btn-primary { flex: 1 1 100%; } .del-actions .btn-danger { flex: 1; }
+.modal-scrim:has(> [role='alertdialog']) { z-index: 65; } /* confirmação aberta por cima de outra janela */
+
 /* escolher a capa */
 .cover-box { width: min(520px, 100%); max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 14px; padding: 18px 22px 20px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: var(--shadow); animation: rise .22s var(--ease); outline: none; }
 .cover-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
