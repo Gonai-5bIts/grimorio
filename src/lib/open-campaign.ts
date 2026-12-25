@@ -7,18 +7,33 @@ type VT = { finished: Promise<void>; ready: Promise<void>; updateCallbackDone: P
 type Doc = Document & { startViewTransition?: (fn: () => Promise<void>) => VT };
 let busy = false;
 
-/** Abre uma campanha: `from` (o cartão) cresce até virar a página. Com 'fade' (o destaque, que já ocupa a tela)
- *  uma página se dissolve na outra: ampliado, o título sairia cortado. Sem suporte do navegador, ou com menos animação, só abre. */
-export function openCampaign(from: HTMLElement | null | 'fade', ...to: Parameters<typeof href>) {
-  const doc = document as Doc; const el = from === 'fade' ? null : from;
-  if (busy || !from || motionLevel() !== 'full' || !doc.startViewTransition) { go(...to); return; }
+/** De onde a campanha cresce: o que foi clicado, ou um ponto da tela (as estrelas são um desenho, não um elemento). */
+export type From = HTMLElement | { x: number; y: number } | null | undefined;
+
+function spark({ x, y }: { x: number; y: number }): HTMLElement {
+  const el = document.createElement('i');
+  el.className = 'open-spark'; el.style.left = `${x}px`; el.style.top = `${y}px`;
+  document.body.append(el);
+  return el;
+}
+
+/** Abre uma campanha crescendo a partir do que foi clicado até preencher a tela; a tela inicial fica parada atrás.
+ *  Sem suporte do navegador, ou com menos animação, só abre. O visual está em home.css. */
+export function openCampaign(from: From, ...to: Parameters<typeof href>) {
+  const doc = document as Doc;
+  if (busy) return;
+  if (!from || motionLevel() !== 'full' || !doc.startViewTransition) { go(...to); return; }
   busy = true;
   const root = document.documentElement;
-  const end = () => { busy = false; root.classList.remove('is-opening'); if (el) el.style.viewTransitionName = ''; };
-  if (el) { el.style.viewTransitionName = 'campanha'; root.classList.add('is-opening'); }
+  const made = from instanceof HTMLElement ? null : spark(from);
+  const el = made ?? (from as HTMLElement);
+  const end = () => { busy = false; root.classList.remove('is-opening', 'is-opened'); el.style.viewTransitionName = ''; made?.remove(); };
+  el.style.viewTransitionName = 'campanha';
+  root.classList.add('is-opening');
   try {
     const t = doc.startViewTransition(async () => {
-      if (el) el.style.viewTransitionName = '';
+      el.style.viewTransitionName = ''; made?.remove();
+      root.classList.add('is-opened'); // daqui em diante, quem se chama "campanha" é a página nova inteira
       go(...to);
       // a tela fica congelada enquanto espera: no máximo meio segundo
       const t0 = Date.now();

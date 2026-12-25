@@ -127,7 +127,7 @@ export function SkyCover({ sky }: { sky: Sky }) {
 }
 
 /** A constelação viva do destaque. Tudo o que ela mostra também existe na biblioteca: para leitor de tela é enfeite. */
-export function Constellation({ id, sky, onPick }: { id: string; sky: Sky; onPick: (i: number) => void }) {
+export function Constellation({ id, sky, onPick }: { id: string; sky: Sky; onPick: (i: number, at: { x: number; y: number }) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const theme = useLook((s) => s.theme); const motion = useLook((s) => s.motion);
   const pick = useRef(onPick); pick.current = onPick;
@@ -180,7 +180,7 @@ export function Constellation({ id, sky, onPick }: { id: string; sky: Sky; onPic
     const click = (e: MouseEvent) => {
       if (overButton(e) || !!getSelection()?.toString()) return;
       const r = c.getBoundingClientRect(); px = e.clientX - r.left; py = e.clientY - r.top; find();
-      if (hot >= 0) pick.current(hot);
+      if (hot >= 0) pick.current(hot, { x: e.clientX, y: e.clientY });
     };
     const ro = new ResizeObserver(() => { size = fit(c); paintNow(); }); ro.observe(c);
     const io = new IntersectionObserver(([x]) => { visible = x.isIntersecting; wake(); }); io.observe(c);

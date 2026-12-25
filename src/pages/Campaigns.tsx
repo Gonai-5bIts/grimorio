@@ -17,7 +17,6 @@ import { lastOpened, useGlances, type Glance } from '../lib/home';
 import { KINDS } from '../lib/kinds';
 import { lessMotion } from '../lib/device';
 import { openCampaign, openSample } from '../lib/open-campaign';
-import { go } from '../lib/router';
 import { save } from '../lib/save';
 import type { Sky } from '../lib/stars';
 
@@ -85,7 +84,7 @@ function Hero({ g }: { g: Glance }) {
   const next = g.next && (!title ? `Sessão ${g.next.number}` : title === `Sessão ${g.next.number}` ? title : `${g.next.number}, ${title}`);
   return (
     <section className="hero" aria-label={`Continuar: ${c.name}`}>
-      <Constellation id={c.id} sky={g.sky} onPick={(i) => { const s = g.sky.stars[i]; if (s && KINDS[s.kind]) openCampaign('fade', c.id, KINDS[s.kind].section, null, { abrir: s.id }); }} />
+      <Constellation id={c.id} sky={g.sky} onPick={(i, at) => { const s = g.sky.stars[i]; if (s && KINDS[s.kind]) openCampaign(at, c.id, KINDS[s.kind].section, null, { abrir: s.id }); }} />
       <div className="hero-text">
         <p className="hero-kicker">Continuar de onde parou</p>
         <h1>{c.name}</h1>
@@ -95,8 +94,8 @@ function Hero({ g }: { g: Glance }) {
             : <>Nenhuma sessão planejada. Mexida {relTime(c.updatedAt)}.</>}
         </p>
         <div className="row gap wrap hero-go">
-          <Btn variant="primary" onClick={() => openCampaign('fade', c.id, 'visao')}>Abrir campanha</Btn>
-          <Btn icon={<Swords size={16} />} title="A tela para usar durante o jogo: sessão, cenas e segredos a revelar" onClick={() => openCampaign('fade', c.id, 'mesa')}>Modo mesa</Btn>
+          <Btn variant="primary" onClick={(e) => openCampaign(e.currentTarget, c.id, 'visao')}>Abrir campanha</Btn>
+          <Btn icon={<Swords size={16} />} title="A tela para usar durante o jogo: sessão, cenas e segredos a revelar" onClick={(e) => openCampaign(e.currentTarget, c.id, 'mesa')}>Modo mesa</Btn>
         </div>
       </div>
       <p className="hero-legend">
@@ -134,7 +133,7 @@ function CreateForm({ asked, close }: { asked: number; close: () => void }) {
   const create = async () => {
     if (busy.current) return; // Enter duas vezes não cria duas
     busy.current = true;
-    try { const c = await save(() => createCampaign(name, desc, system)); if (c) go(c.id, 'visao'); } finally { busy.current = false; }
+    try { const c = await save(() => createCampaign(name, desc, system)); if (c) openCampaign(form.current, c.id, 'visao'); } finally { busy.current = false; }
   };
   return (
     <form ref={form} className="card create-card" onSubmit={(e) => { e.preventDefault(); void create(); }} onKeyDown={(e) => { if (e.key === 'Escape') close(); }}>

@@ -3,7 +3,7 @@
 :root { --candle: color-mix(in srgb, #2c4a8f 5%, transparent); --candle-core: color-mix(in srgb, #2c4a8f 10%, transparent); --hero-wash: #e4e7da; }
 :root[data-theme='dark'] { --candle: color-mix(in srgb, #ffb45e 8%, transparent); --candle-core: color-mix(in srgb, #ffc27a 15%, transparent); --hero-wash: #0c111d; }
 
-.home { position: relative; min-height: 100%; isolation: isolate; overflow-x: clip; }
+.home { position: relative; min-height: 100%; background: var(--bg); /* próprio: o do body só cobre a primeira altura de tela */ isolation: isolate; overflow-x: clip; }
 .home > :not(.candle-box, .modal-scrim) { position: relative; z-index: 1; }
 .home-top { display: flex; align-items: center; gap: 10px; padding: 16px clamp(16px, 4vw, 56px); }
 .home > .home-top { z-index: 3; } /* a lista da busca passa por cima do destaque */
@@ -110,11 +110,23 @@
 .hs .panel { padding: 0; border: 0; background: none; }
 .hs .panel > h2 { font-size: .98rem; }
 
-/* a campanha escolhida cresce até virar a página */
-.is-opening .shell { view-transition-name: campanha; }
-::view-transition-group(campanha) { animation-duration: .48s; animation-timing-function: cubic-bezier(.3, 0, .1, 1); }
-::view-transition-old(campanha), ::view-transition-new(campanha) { height: 100%; width: 100%; object-fit: cover; object-position: top; overflow: clip; animation-duration: .34s; }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: .4s; }
+/* a campanha cresce do que foi clicado até preencher a tela. A tela inicial não some: fica parada atrás e só escurece um pouco */
+.open-spark { position: fixed; width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: var(--accent); }
+.is-opened #root { view-transition-name: campanha; }
+.is-opening::view-transition-group(campanha) { z-index: 1; animation-duration: .62s; animation-timing-function: cubic-bezier(.5, 0, .1, 1); }
+.is-opening::view-transition-image-pair(campanha) {
+  overflow: clip; background: var(--bg); box-shadow: 0 0 0 1px var(--accent), 0 24px 70px color-mix(in srgb, var(--shade) 55%, transparent);
+  animation: open-corner .62s cubic-bezier(.5, 0, .1, 1) both;
+}
+@keyframes open-corner { from { border-radius: 14px; } 70% { border-radius: 14px; } to { border-radius: 0; } }
+.is-opening::view-transition-old(campanha), .is-opening::view-transition-new(campanha) { width: 100%; height: 100%; object-fit: cover; object-position: top; overflow: clip; mix-blend-mode: normal; }
+.is-opening::view-transition-old(campanha) { animation: open-out .2s linear both; }
+.is-opening::view-transition-new(campanha) { animation: open-in .26s .06s linear both; }
+.is-opening::view-transition-old(root) { animation: open-behind .62s var(--ease) both; mix-blend-mode: normal; }
+.is-opening::view-transition-new(root) { display: none; }
+@keyframes open-out { to { opacity: 0; } }
+@keyframes open-in { from { opacity: 0; } }
+@keyframes open-behind { to { filter: brightness(.72); } }
 
 /* menos animação, por escolha da pessoa. "discretas": nada se mexe sozinho nem acompanha o mouse */
 :root[data-motion='calm'] :is(.hero-text > *, .ccard, .constellation, .hero-legend) { animation: none; }

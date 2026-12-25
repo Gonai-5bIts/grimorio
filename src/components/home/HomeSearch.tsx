@@ -5,12 +5,12 @@ import type { EntityKind, Id } from '../../db/types';
 import { hasKeyboard } from '../../lib/device';
 import type { Glance } from '../../lib/home';
 import { KINDS } from '../../lib/kinds';
-import { go } from '../../lib/router';
+import { openCampaign, type From } from '../../lib/open-campaign';
 import { norm } from '../../lib/search';
 import { useUI } from '../../lib/store';
 import { KindIcon } from '../ui';
 
-interface Hit { key: string; name: string; where: string; short: string; kind?: EntityKind; go: () => void }
+interface Hit { key: string; name: string; where: string; short: string; kind?: EntityKind; go: (from: From) => void }
 interface Name { id: Id; campaignId: Id; name: string; kind: EntityKind; n: string }
 
 function search(q: string, names: Name[], glances: Glance[]): Hit[] {
@@ -18,9 +18,9 @@ function search(q: string, names: Name[], glances: Glance[]): Hit[] {
   const by = new Map(glances.map((g) => [g.campaign.id, g.campaign.name]));
   const rank = (s: string) => (s.startsWith(n) ? 0 : s.includes(` ${n}`) ? 1 : 2);
   const camps = glances.filter((g) => norm(g.campaign.name).includes(n)).slice(0, 4)
-    .map((g): Hit => ({ key: g.campaign.id, name: g.campaign.name, where: 'Campanha', short: 'Campanha', go: () => go(g.campaign.id, 'visao') }));
+    .map((g): Hit => ({ key: g.campaign.id, name: g.campaign.name, where: 'Campanha', short: 'Campanha', go: (from) => openCampaign(from, g.campaign.id, 'visao') }));
   const ents = names.filter((e) => by.has(e.campaignId) && KINDS[e.kind] && e.n.includes(n)).sort((a, b) => rank(a.n) - rank(b.n) || a.n.length - b.n.length).slice(0, 8 - Math.min(camps.length, 3))
-    .map((e): Hit => ({ key: e.id, name: e.name, where: `${KINDS[e.kind].label} em ${by.get(e.campaignId)}`, short: by.get(e.campaignId)!, kind: e.kind, go: () => go(e.campaignId, KINDS[e.kind].section, null, { abrir: e.id }) }));
+    .map((e): Hit => ({ key: e.id, name: e.name, where: `${KINDS[e.kind].label} em ${by.get(e.campaignId)}`, short: by.get(e.campaignId)!, kind: e.kind, go: (from) => openCampaign(from, e.campaignId, KINDS[e.kind].section, null, { abrir: e.id }) }));
   return [...camps, ...ents];
 }
 
@@ -52,8 +52,8 @@ export function HomeSearch({ glances }: { glances: Glance[] }) {
   useEffect(() => { if (shown) document.getElementById(`${id}-${cur}`)?.scrollIntoView({ block: 'nearest' }); }, [id, cur, shown]);
   /** Enter logo depois de colar: a lista na tela ainda é a do texto anterior, então procura de novo com o atual. */
   const submit = async () => {
-    if (dq === q && hits.length) { hits[cur].go(); return; }
-    search(q, await loading.current.catch(() => []), glances)[0]?.go();
+    if (dq === q && hits.length) { hits[cur].go(document.getElementById(`${id}-${cur}`) ?? input.current); return; }
+    search(q, await loading.current.catch(() => []), glances)[0]?.go(input.current);
   };
 
   return (
@@ -73,7 +73,7 @@ export function HomeSearch({ glances }: { glances: Glance[] }) {
         <div className="home-hits" id={`${id}-l`} role="listbox" aria-label="Resultados">
           {hits.map((h, i) => (
             <div key={h.key} id={`${id}-${i}`} role="option" aria-selected={i === cur} className="home-hit" title={`${h.name} (${h.where})`} aria-label={`${h.name}, ${h.where}`} style={h.kind && { '--k': KINDS[h.kind].color } as React.CSSProperties}
-              onPointerDown={(e) => e.preventDefault()} onPointerMove={() => setActive(i)} onClick={h.go}>
+              onPointerDown={(e) => e.preventDefault()} onPointerMove={() => setActive(i)} onClick={(e) => h.go(e.currentTarget)}>
               {h.kind ? <KindIcon kind={h.kind} /> : <BookOpen size={16} />}
               <span className="home-hit-name truncate">{h.name}</span><span className="muted small truncate">{h.short}</span>
             </div>

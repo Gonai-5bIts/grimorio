@@ -50,7 +50,7 @@ export function CampaignCard({ g, i }: { g: Glance; i: number }) {
           </span>
         </a>
         <div className="ccard-tools">
-          <a className="btn btn-ghost btn-sm btn-icon" href={href(c.id, 'config')} aria-label={`Configurações de ${c.name}`} title="Configurações desta campanha: nome, sistema, tipos de ligação e backups"><Settings size={15} /></a>
+          <a className="btn btn-ghost btn-sm btn-icon" href={href(c.id, 'config')} aria-label={`Configurações de ${c.name}`} onClick={(e) => { if (plainClick(e)) { e.preventDefault(); openCampaign(e.currentTarget, c.id, 'config'); } }} title="Configurações desta campanha: nome, sistema, tipos de ligação e backups"><Settings size={15} /></a>
           <ProgressBtn size="sm" variant="ghost" icon={<Download size={15} />} title="Exportar: baixa um arquivo com a campanha inteira, para guardar ou mandar a alguém" aria-label={`Exportar ${c.name}`}
             run={() => downloadCampaign(c.id, `${slug(c.name)}.json`)} />
           <HoldBtn size="sm" variant="ghost" icon={<Trash2 size={15} />} title="Excluir campanha" aria-label={`Excluir ${c.name} (segure)`}
