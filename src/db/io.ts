@@ -355,7 +355,7 @@ const MAX_BACKUPS = 10;
 export const MAX_BACKUP_CHARS = 40 * 1024 * 1024;
 
 /** Assinatura barata: muda quando qualquer registro da campanha muda. */
-async function signature(campaignId: Id) {
+export async function signature(campaignId: Id) {
   const [c, ents, imgs, rels, sess, maps, mimgs] = await Promise.all([
     db.campaigns.get(campaignId),
     db.entities.where('campaignId').equals(campaignId).toArray(),
@@ -446,7 +446,7 @@ export const slug = (s: string) =>
 // ---------- lembrete de exportação ----------
 const EXP_KEY = (id: Id) => `grimorio:exportado:${id}`;
 export const lastExported = (id: Id) => Number(localStorage.getItem(EXP_KEY(id))) || 0;
-const markExported = (ids: Id[]) => ids.forEach((id) => localStorage.setItem(EXP_KEY(id), String(Date.now())));
+export const markExported = (ids: Id[]) => ids.forEach((id) => localStorage.setItem(EXP_KEY(id), String(Date.now())));
 
 /** Exporta e baixa uma campanha, registrando a data (usada pelo lembrete). */
 export async function downloadCampaign(id: Id, filename: string) {

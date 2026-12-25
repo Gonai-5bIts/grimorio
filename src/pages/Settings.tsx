@@ -7,6 +7,7 @@ import { save } from '../lib/save';
 import { updateCampaign, uid } from '../db/repo';
 import { createBackup, downloadAll, downloadCampaign, restoreBackup, slug } from '../db/io';
 import { AiGuideBtn, HoldBtn, ProgressBtn } from '../components/motion';
+import { FolderPanel } from '../components/FolderCopy';
 import { ImportBtn } from '../components/ImportReport';
 import { go } from '../lib/router';
 import { AutoText, Btn } from '../components/ui';
@@ -76,12 +77,14 @@ export function SettingsPage() {
         </div>
       </section>
 
+      <FolderPanel campaignId={campaign.id} />
+
       <section className="panel">
         <div className="block-head">
           <h2>Backups automáticos</h2>
           <ProgressBtn size="sm" icon={<Save size={14} />} doneLabel="Criado" run={() => createBackup(campaign.id, 'Manual')}>Criar agora</ProgressBtn>
         </div>
-        <p className="muted small">Feitos a cada 10 minutos com a campanha aberta, ao sair dela e antes de cada exclusão (guarda os 10 últimos). Ficam neste navegador: para proteção real, exporte o JSON de vez em quando.</p>
+        <p className="muted small">Feitos a cada 10 minutos com a campanha aberta, ao sair dela e antes de cada exclusão (guarda os 10 últimos). Ficam neste navegador: servem para voltar atrás, não para o caso de os dados dele serem apagados.</p>
         {backups?.length ? (
           <ul className="backup-list">
             {backups.map((b) => (

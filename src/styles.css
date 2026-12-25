@@ -634,6 +634,8 @@ select.input { cursor: pointer; }
   border-radius: var(--radius); animation: rise .2s var(--ease);
 }
 .export-reminder > svg { color: var(--accent); flex: none; }
+.folder-bad { display: flex; gap: 8px; margin: 0; }
+.folder-bad > svg { flex: none; margin-top: 3px; color: var(--accent); }
 
 /* ---------- linha do tempo ---------- */
 .timeline { list-style: none; margin: 8px 0 0; padding: 0 0 0 22px; position: relative; display: flex; flex-direction: column; gap: 14px; max-width: 760px; }
@@ -675,7 +677,7 @@ details.panel > summary h2 { display: inline; }
 .quick-hit { all: unset; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; min-width: 0; }
 .quick-hit:hover { background: var(--surface-2); }
 .quick-hit:focus-visible { outline: 2px solid var(--accent); }
-@media (max-width: 640px) { .export-reminder { margin: 10px 12px 0; flex-wrap: wrap; } .table-cols { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .export-reminder { margin: 10px 12px 0; flex-wrap: wrap; } .export-reminder > .grow { flex-basis: calc(100% - 40px); } .table-cols { grid-template-columns: 1fr; } }
 
 /* ---------- impressão da ficha ---------- */
 @media print {

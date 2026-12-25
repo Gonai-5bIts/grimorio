@@ -5,6 +5,7 @@ import { useUI } from './lib/store';
 import { kindBySection } from './lib/kinds';
 import { createBackup } from './db/io';
 import { errorMessage } from './lib/save';
+import { autoCopy, loadFolder } from './lib/folder';
 import { Shell } from './components/Shell';
 import { Drawer } from './components/EntitySheet';
 import { ConfirmDialog, Toasts } from './components/Overlays';
@@ -27,6 +28,7 @@ const MapsPage = lazyPage(() => import('./pages/Maps').then((m) => ({ default: m
 export default function App() {
   const route = useRoute();
   const closeDrawer = useUI((s) => s.closeDrawer);
+  useEffect(() => { void loadFolder(); }, []);
   useEffect(() => { closeDrawer(); }, [route.campaignId, closeDrawer]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -78,8 +80,8 @@ function Page() {
   }
 }
 
-/** Backup automático a cada 10 min com a campanha aberta e ao sair dela.
- *  createBackup ignora quando nada mudou desde o último. */
+/** Backup automático a cada 10 min com a campanha aberta e ao sair dela; cópia na pasta a cada 5 min e ao
+ *  trocar de aba. Os dois ignoram quando nada mudou desde a última vez. */
 function AutoBackup() {
   const { campaign } = useCampaign();
   useEffect(() => {
@@ -87,7 +89,12 @@ function AutoBackup() {
     localStorage.setItem('grimorio:last', id);
     const run = () => createBackup(id).catch(backupFailed);
     const t = setInterval(run, 10 * 60 * 1000);
-    return () => { clearInterval(t); run(); };
+    const copy = () => { void autoCopy(id); };
+    const first = setTimeout(copy, 8000); // o que ficou por copiar ao fechar da última vez
+    const t2 = setInterval(copy, 5 * 60 * 1000);
+    const onHide = () => { if (document.visibilityState === 'hidden') copy(); };
+    document.addEventListener('visibilitychange', onHide);
+    return () => { clearInterval(t); clearInterval(t2); clearTimeout(first); document.removeEventListener('visibilitychange', onHide); run(); copy(); };
   }, [campaign.id]);
   return null;
 }

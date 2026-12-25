@@ -11,6 +11,8 @@ import { KINDS, KIND_ORDER } from '../lib/kinds';
 import { href, go, useRoute } from '../lib/router';
 import { useUI } from '../lib/store';
 import { save, settled } from '../lib/save';
+import { canUseFolder, useFolder } from '../lib/folder';
+import { FolderBar } from './FolderCopy';
 import { ProgressBtn, useSlide } from './motion';
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -59,6 +61,7 @@ export function Shell({ children }: { children: ReactNode }) {
       {sidebarOpen && <div className="sidebar-scrim" onClick={() => setSidebarOpen(false)} />}
       <div className="main">
         <Topbar />
+        <FolderBar />
         <ExportReminder />
         <main className="content">{children}</main>
       </div>
@@ -175,6 +178,7 @@ function ExportReminder() {
   const [snooze, setSnooze] = useState(() => Number(localStorage.getItem(snoozeKey)) || 0);
   const [, force] = useState(0);
   useEffect(() => { setSnooze(Number(localStorage.getItem(snoozeKey)) || 0); }, [snoozeKey]);
+  const folder = useFolder((s) => s.status); useFolder((s) => s.at); // copiou agora: refaz a conta
   const exported = lastExported(campaign.id);
   const lastChange = Math.max(campaign.updatedAt, ...entities.map((e) => e.updatedAt), ...sessions.map((s) => s.updatedAt));
   const base = exported || campaign.createdAt;
@@ -192,6 +196,7 @@ function ExportReminder() {
         {' '}Se os dados do site forem limpos, ela se perde.
       </span>
       <ProgressBtn variant="primary" size="sm" doneLabel="Exportada" run={() => downloadCampaign(campaign.id, `${slug(campaign.name)}.json`)} onDone={() => force((n) => n + 1)}>Exportar agora</ProgressBtn>
+      {folder === 'off' && canUseFolder() && <a className="btn btn-subtle btn-sm" href={href(campaign.id, 'config')}>Copiar sozinho</a>}
       <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Lembrar daqui a 3 dias" title="Lembrar daqui a 3 dias"
         onClick={() => { const t = Date.now() + 3 * DAY; localStorage.setItem(snoozeKey, String(t)); setSnooze(t); }}><X size={15} /></button>
     </div>
