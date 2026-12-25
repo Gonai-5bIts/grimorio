@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { getTheme, setTheme, type Theme } from '../lib/theme';
+import { setTheme, useLook, type Theme } from '../lib/theme';
 import {
   LayoutDashboard, Network, CalendarDays, Settings, Search, BookOpen, Menu, Check, Loader2, AlertTriangle, ChevronsUpDown,
   Undo2, Redo2, GanttChart, Swords, Download, X, Map as MapIcon, Moon, Sun,
@@ -69,11 +69,11 @@ export function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-function ThemeToggle() {
-  const [t, setT] = useState<Theme>(getTheme);
+export function ThemeToggle() {
+  const t = useLook((s) => s.theme);
   const next: Theme = t === 'dark' ? 'light' : 'dark';
   return (
-    <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={() => { setTheme(next); setT(next); }}
+    <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={() => setTheme(next)}
       aria-label={next === 'dark' ? 'Usar tema escuro' : 'Usar tema claro'} title={next === 'dark' ? 'Tema escuro' : 'Tema claro (caderno)'}>
       {t === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
     </button>

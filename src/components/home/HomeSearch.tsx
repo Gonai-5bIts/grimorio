@@ -1,0 +1,72 @@
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { BookOpen, Search } from 'lucide-react';
+import { db } from '../../db/db';
+import type { EntityKind, Id } from '../../db/types';
+import { hasKeyboard } from '../../lib/device';
+import type { Glance } from '../../lib/home';
+import { KINDS } from '../../lib/kinds';
+import { go } from '../../lib/router';
+import { norm } from '../../lib/search';
+import { useUI } from '../../lib/store';
+import { KindIcon } from '../ui';
+
+interface Hit { key: string; name: string; where: string; kind?: EntityKind; go: () => void }
+interface Name { id: Id; campaignId: Id; name: string; kind: EntityKind; n: string }
+
+/** Procura campanhas e elementos de todas elas pelo nome. */
+export function HomeSearch({ glances }: { glances: Glance[] }) {
+  const [q, setQ] = useState(''); const [open, setOpen] = useState(false); const [active, setActive] = useState(0);
+  const [names, setNames] = useState<Name[]>([]);
+  const input = useRef<HTMLInputElement>(null); const id = useId();
+  const dq = useDeferredValue(q);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k') return;
+      e.preventDefault();
+      const ui = useUI.getState(); if (ui.confirmReq || ui.importReport || document.querySelector('.modal-scrim')) return;
+      input.current?.focus(); input.current?.select();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  const load = async () => { setOpen(true); setNames((await db.entities.toArray()).map(({ id: i, campaignId, name, kind }) => ({ id: i, campaignId, name, kind, n: norm(name) }))); };
+  const hits = useMemo<Hit[]>(() => {
+    const n = norm(dq.trim()); if (!n) return [];
+    const by = new Map(glances.map((g) => [g.campaign.id, g.campaign.name]));
+    const rank = (s: string) => (s.startsWith(n) ? 0 : s.includes(` ${n}`) ? 1 : 2);
+    const camps = glances.filter((g) => norm(g.campaign.name).includes(n)).slice(0, 4)
+      .map((g): Hit => ({ key: g.campaign.id, name: g.campaign.name, where: 'Campanha', go: () => go(g.campaign.id, 'visao') }));
+    const ents = names.filter((e) => by.has(e.campaignId) && KINDS[e.kind] && e.n.includes(n)).sort((a, b) => rank(a.n) - rank(b.n) || a.n.length - b.n.length).slice(0, 8 - Math.min(camps.length, 3))
+      .map((e): Hit => ({ key: e.id, name: e.name, where: `${KINDS[e.kind].label} em ${by.get(e.campaignId)}`, kind: e.kind, go: () => go(e.campaignId, KINDS[e.kind].section, null, { abrir: e.id }) }));
+    return [...camps, ...ents];
+  }, [dq, names, glances]);
+  const cur = Math.min(active, Math.max(0, hits.length - 1));
+  const shown = open && !!q.trim();
+  return (
+    <div className="home-search" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false); }}>
+      <form className="global-search" role="search" onSubmit={(e) => { e.preventDefault(); hits[cur]?.go(); }}>
+        <Search size={15} aria-hidden />
+        <input ref={input} value={q} placeholder="Buscar em tudo…" aria-label="Buscar campanhas e elementos de todas elas" title="Procura pelo nome em todas as campanhas"
+          role="combobox" aria-expanded={shown} aria-controls={`${id}-l`} aria-autocomplete="list" aria-activedescendant={shown && hits.length ? `${id}-${cur}` : undefined}
+          onFocus={() => void load().catch(console.error)} onChange={(e) => { setQ(e.target.value); setActive(0); setOpen(true); }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') { if (q) setQ(''); else input.current?.blur(); }
+            if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && hits.length) { e.preventDefault(); setActive((cur + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length); }
+          }} />
+        {hasKeyboard() && <kbd>Ctrl K</kbd>}
+      </form>
+      {shown && (
+        <div className="home-hits" id={`${id}-l`} role="listbox" aria-label="Resultados">
+          {hits.map((h, i) => (
+            <div key={h.key} id={`${id}-${i}`} role="option" aria-selected={i === cur} className="home-hit" style={h.kind && { '--k': KINDS[h.kind].color } as React.CSSProperties}
+              onPointerDown={(e) => e.preventDefault()} onPointerMove={() => setActive(i)} onClick={h.go}>
+              {h.kind ? <KindIcon kind={h.kind} /> : <BookOpen size={16} />}
+              <span className="grow truncate">{h.name}</span><span className="muted small truncate">{h.where}</span>
+            </div>
+          ))}
+          {!hits.length && dq === q && <p className="muted small pad">Nada com esse nome. Para procurar dentro dos textos, abra a campanha e use a busca dela.</p>}
+        </div>
+      )}
+    </div>
+  );
+}

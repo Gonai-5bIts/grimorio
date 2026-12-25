@@ -1,96 +1,154 @@
-import { useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { BookOpen, Plus, Download, Trash2, Sparkles } from 'lucide-react';
-import { db } from '../db/db';
-import { createCampaign, deleteCampaign } from '../db/repo';
-import { downloadCampaign, slug } from '../db/io';
-import { ImportBtn } from '../components/ImportReport';
-import { AiGuideBtn, HoldBtn, ProgressBtn } from '../components/motion';
+import { useMemo, useRef, useState } from 'react';
+import { BookOpen, FolderCheck, FolderSync, Plus, Settings, Sparkles, Swords } from 'lucide-react';
 import { createSample } from '../db/sample';
+import { createCampaign } from '../db/repo';
+import { Candle } from '../components/home/Candle';
+import { CampaignCard } from '../components/home/CampaignCard';
+import { Constellation } from '../components/home/Constellation';
+import { HomeSearch } from '../components/home/HomeSearch';
+import { HomeSettings, type SettingsTab } from '../components/home/HomeSettings';
+import { FolderBar } from '../components/FolderCopy';
+import { ImportBtn } from '../components/ImportReport';
+import { Loading } from '../components/motion';
+import { ThemeToggle } from '../components/Shell';
+import { Btn, relTime } from '../components/ui';
+import { canUseFolder, useFolder } from '../lib/folder';
+import { plural, showDay } from '../lib/format';
+import { lastOpened, useGlances, type Glance } from '../lib/home';
+import { KINDS } from '../lib/kinds';
+import { openCampaign } from '../lib/open-campaign';
 import { go } from '../lib/router';
-import { useUI } from '../lib/store';
-import { save, saved } from '../lib/save';
-import { plural } from '../lib/format';
-import { Btn, Empty, relTime } from '../components/ui';
+import { save } from '../lib/save';
+import type { Sky } from '../lib/stars';
+
+/** Céu de quem ainda não tem campanha: mostra a ideia, sem nomes. */
+const WELCOME: Sky = {
+  stars: ([[0.5, 0.42, 'character', 1], [0.22, 0.25, 'location', 0.6], [0.8, 0.2, 'organization', 0.7], [0.3, 0.78, 'quest', 0.5], [0.72, 0.74, 'item', 0.4], [0.95, 0.52, 'event', 0.5], [0.04, 0.55, 'note', 0.3]] as const)
+    .map(([x, y, kind, weight], i) => ({ id: `bem-vindo-${i}`, name: KINDS[kind].plural, kind, x, y, weight })),
+  links: [[0, 1], [0, 2], [0, 3], [0, 4], [2, 5], [1, 6], [3, 4]],
+};
 
 export function CampaignsPage() {
-  const campaigns = useLiveQuery(() => db.campaigns.orderBy('updatedAt').reverse().toArray(), []);
-  const counts = useLiveQuery(async () => {
-    const all = await db.entities.toArray();
-    const m = new Map<string, number>();
-    all.forEach((e) => m.set(e.campaignId, (m.get(e.campaignId) ?? 0) + 1));
-    return m;
-  }, []);
-  const { toast } = useUI();
+  const glances = useGlances();
   const [creating, setCreating] = useState(false);
-  const [name, setName] = useState('');
-  const [system, setSystem] = useState('');
-  const [desc, setDesc] = useState('');
-
-  const create = async () => {
-    const c = await save(() => createCampaign(name, desc, system));
-    if (c) go(c.id, 'visao');
-  };
+  const [settings, setSettings] = useState<SettingsTab | null>(null);
+  const last = useMemo(() => (glances ? lastOpened(glances) : undefined), [glances]);
+  const create = () => setCreating(true);
 
   return (
-    <div className="campaigns-page">
-      <header className="campaigns-head">
-        <div className="brand big"><BookOpen size={26} strokeWidth={1.5} /><span>Grimório</span></div>
-        <p className="muted">Sua mesa de preparação: personagens, lugares, tramas e sessões ligados num só lugar. Tudo fica salvo neste navegador.</p>
-      </header>
-
-      <section className="campaigns-actions">
-        <h1>Campanhas</h1>
+    <div className="home">
+      <Candle />
+      <header className="home-top">
+        <div className="brand"><BookOpen size={22} strokeWidth={1.5} /><span>Grimório</span></div>
         <span className="grow" />
-        <AiGuideBtn />
-        <ImportBtn>Importar</ImportBtn>
-        <Btn variant="primary" icon={<Plus size={16} />} onClick={() => setCreating(true)}>Nova campanha</Btn>
-      </section>
-
-      {creating && (
-        <form className="card create-card" onSubmit={(e) => { e.preventDefault(); create(); }}>
-          <div className="field"><label htmlFor="cn">Nome</label><input id="cn" className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="A Queda de Valmora" required /></div>
-          <div className="field"><label htmlFor="cs">Sistema (opcional)</label><input id="cs" className="input" value={system} onChange={(e) => setSystem(e.target.value)} placeholder="Qualquer um: D&D, Tormenta, Ordem Paranormal, próprio…" /></div>
-          <div className="field span2"><label htmlFor="cd">Premissa (opcional)</label><textarea id="cd" className="input" rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Do que se trata a campanha, em uma frase" /></div>
-          <div className="row gap span2 end">
-            <Btn variant="ghost" onClick={() => setCreating(false)}>Cancelar</Btn>
-            <Btn variant="primary" type="submit">Criar campanha</Btn>
-          </div>
-        </form>
-      )}
-
-      {campaigns && campaigns.length === 0 && !creating && (
-        <Empty icon={<BookOpen size={28} />} title="Nenhuma campanha ainda">
-          <p className="muted">Crie a primeira ou abra um exemplo pronto para explorar o app.</p>
-          <div className="row gap center">
-            <Btn variant="primary" icon={<Plus size={16} />} onClick={() => setCreating(true)}>Nova campanha</Btn>
-            <Btn icon={<Sparkles size={16} />} onClick={async () => { const id = await save(createSample); if (id) go(id, 'visao'); }}>Abrir exemplo</Btn>
-          </div>
-        </Empty>
-      )}
-
-      <ul className="campaign-grid">
-        {campaigns?.map((c) => (
-          <li key={c.id} className="campaign-card">
-            <a href={`#/c/${c.id}/visao`} className="campaign-link">
-              <h2>{c.name}</h2>
-              {c.system && <span className="muted small">{c.system}</span>}
-              <p className="clamp2">{c.description || <span className="muted">Sem premissa.</span>}</p>
-              <span className="muted small">{plural(counts?.get(c.id) ?? 0, 'elemento', 'elementos')} · editada {relTime(c.updatedAt)}</span>
-            </a>
-            <div className="campaign-tools">
-              <ProgressBtn size="sm" variant="ghost" icon={<Download size={14} />} title="Exportar JSON" aria-label={`Exportar ${c.name}`}
-                run={() => downloadCampaign(c.id, `${slug(c.name)}.json`)} />
-              <HoldBtn size="sm" variant="ghost" icon={<Trash2 size={14} />} title="Excluir campanha" aria-label={`Excluir ${c.name} (segure)`}
-                hint="Segure para excluir a campanha inteira deste navegador. Um arquivo JSON com tudo é baixado antes, por segurança."
-                onConfirm={async () => {
-                  await downloadCampaign(c.id, `${slug(c.name)}-antes-de-excluir.json`);
-                  if (await saved(() => deleteCampaign(c.id))) toast('Campanha excluída. A cópia em JSON foi baixada.', 'info');
-                }} />
+        {glances && glances.length > 0 && <HomeSearch glances={glances} />}
+        <ThemeToggle />
+        <Btn icon={<Settings size={16} />} aria-haspopup="dialog" title="Tema, animações, cópia de segurança e ajuda" onClick={() => setSettings('visual')}>Configurações</Btn>
+      </header>
+      <FolderBar />
+      {!glances ? <Loading label="Abrindo suas campanhas…" /> : (
+        <>
+          {last ? <Hero g={last} /> : <Welcome create={create} />}
+          <main className="home-main">
+            <div className="home-row">
+              <h2 className="home-title">Campanhas</h2>
+              <span className="grow" />
+              <ImportBtn>Importar</ImportBtn>
+              <Btn variant={last ? 'primary' : 'subtle'} icon={<Plus size={16} />} onClick={create}>Nova campanha</Btn>
             </div>
-          </li>
-        ))}
-      </ul>
+            {creating && <CreateForm close={() => setCreating(false)} />}
+            <ul className="ccards">
+              {glances.map((g, i) => <CampaignCard key={g.campaign.id} g={g} i={i} />)}
+              {!creating && (
+                <li className="ccard" style={{ '--i': Math.min(glances.length, 8) } as React.CSSProperties}>
+                  <button type="button" className="ccard-new" onClick={create}>
+                    <Plus size={22} strokeWidth={1.6} /><strong>{glances.length ? 'Começar outra história' : 'Começar a primeira história'}</strong>
+                    <span className="muted small">Só o nome é obrigatório.</span>
+                  </button>
+                </li>
+              )}
+            </ul>
+            <CopyStatus open={() => setSettings('dados')} />
+          </main>
+        </>
+      )}
+      {settings && <HomeSettings tab={settings} setTab={setSettings} close={() => setSettings(null)} />}
     </div>
+  );
+}
+
+function Hero({ g }: { g: Glance }) {
+  const c = g.campaign; const box = useRef<HTMLElement>(null);
+  return (
+    <section ref={box} className="hero" aria-label={`Continuar: ${c.name}`}>
+      <Constellation sky={g.sky} onPick={(i) => { const s = g.sky.stars[i]; if (s && KINDS[s.kind]) openCampaign(box.current, c.id, KINDS[s.kind].section, null, { abrir: s.id }); }} />
+      <div className="hero-text">
+        <p className="hero-kicker">Continuar de onde parou</p>
+        <h1>{c.name}</h1>
+        {c.description && <p className="hero-lede">{c.description}</p>}
+        <p className="hero-next">
+          {g.next ? <>Próxima sessão: <strong>{g.next.number}{g.next.title ? `, ${g.next.title}` : ''}</strong>{g.next.date ? ` (${showDay(g.next.date, { day: 'numeric', month: 'long' })})` : ''}</>
+            : <>Nenhuma sessão planejada. Mexida {relTime(c.updatedAt)}.</>}
+        </p>
+        <div className="row gap wrap hero-go">
+          <Btn variant="primary" onClick={() => openCampaign(box.current, c.id, 'visao')}>Abrir campanha</Btn>
+          <Btn icon={<Swords size={16} />} title="A tela para usar durante o jogo: sessão, cenas e segredos a revelar" onClick={() => openCampaign(box.current, c.id, 'mesa')}>Modo mesa</Btn>
+        </div>
+      </div>
+      <p className="hero-legend">
+        {g.count === 0 ? 'Crie o primeiro personagem ou local e ele aparece aqui como uma estrela.'
+          : <>{plural(g.sky.stars.length, 'ponto', 'pontos')} e {plural(g.links, 'ligação', 'ligações')}{g.count > g.sky.stars.length ? `, os mais conectados de ${g.count}` : ''}. Clique num ponto para abrir a ficha.</>}
+      </p>
+    </section>
+  );
+}
+
+function Welcome({ create }: { create: () => void }) {
+  return (
+    <section className="hero" aria-label="Boas-vindas">
+      <Constellation sky={WELCOME} onPick={create} />
+      <div className="hero-text">
+        <h1>Toda campanha começa com um primeiro ponto</h1>
+        <p className="hero-lede">Crie personagens, lugares, tramas e sessões, ligue uns aos outros e veja a sua história tomar forma. Tudo fica salvo neste navegador, sem conta e sem internet.</p>
+        <div className="row gap wrap hero-go">
+          <Btn variant="primary" icon={<Plus size={16} />} onClick={create}>Nova campanha</Btn>
+          <Btn icon={<Sparkles size={16} />} title="Cria uma campanha pronta para explorar. Dá para excluir depois." onClick={async () => { const id = await save(createSample); if (id) go(id, 'visao'); }}>Abrir exemplo</Btn>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function CreateForm({ close }: { close: () => void }) {
+  const [name, setName] = useState(''); const [system, setSystem] = useState(''); const [desc, setDesc] = useState('');
+  const busy = useRef(false);
+  const create = async () => {
+    if (busy.current) return; // Enter duas vezes não cria duas
+    busy.current = true;
+    try { const c = await save(() => createCampaign(name, desc, system)); if (c) go(c.id, 'visao'); } finally { busy.current = false; }
+  };
+  return (
+    <form className="card create-card" onSubmit={(e) => { e.preventDefault(); void create(); }} onKeyDown={(e) => { if (e.key === 'Escape') close(); }}>
+      <div className="field"><label htmlFor="cn">Nome</label><input id="cn" className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="A Queda de Valmora" required /></div>
+      <div className="field"><label htmlFor="cs">Sistema (opcional)</label><input id="cs" className="input" value={system} onChange={(e) => setSystem(e.target.value)} placeholder="Qualquer um: D&D, Tormenta, Ordem Paranormal, próprio…" /></div>
+      <div className="field span2"><label htmlFor="cd">Premissa (opcional)</label><textarea id="cd" className="input" rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Do que se trata a campanha, em uma frase" /></div>
+      <div className="row gap span2 end">
+        <Btn variant="ghost" onClick={close}>Cancelar</Btn>
+        <Btn variant="primary" type="submit">Criar campanha</Btn>
+      </div>
+    </form>
+  );
+}
+
+/** Uma linha sobre a cópia de segurança. Quando ela falha, quem avisa é a faixa do topo. */
+function CopyStatus({ open }: { open: () => void }) {
+  const { status, name, at } = useFolder();
+  if (status !== 'on' && status !== 'off') return null;
+  return (
+    <p className="copy-status">
+      {status === 'on' ? <FolderCheck size={16} /> : <FolderSync size={16} />}
+      <span>{status === 'on' ? <>Cópia automática ligada na pasta <strong>{name}</strong>{at ? `, a última ${relTime(at)}` : ''}.</> : 'Suas campanhas existem só neste navegador.'}</span>
+      <button type="button" className="linklike" onClick={open}>{status === 'on' ? 'Ver detalhes' : canUseFolder() ? 'Ligar a cópia automática' : 'Fazer uma cópia'}</button>
+    </p>
   );
 }

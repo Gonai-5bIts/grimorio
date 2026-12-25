@@ -6,6 +6,7 @@ import '@fontsource/ibm-plex-sans/500.css';
 import '@fontsource/ibm-plex-sans/600.css';
 import '@xyflow/react/dist/base.css';
 import './styles.css';
+import './home.css';
 import App from './App';
 import { Boundary } from './components/Boundary';
 import { requestPersistence } from './db/db';

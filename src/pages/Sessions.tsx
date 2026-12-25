@@ -9,6 +9,7 @@ import { flushPending, save, saved } from '../lib/save';
 import { plural, showDay } from '../lib/format';
 import { createSession, deleteSession, updateSession, uid, type Patch } from '../db/repo';
 import { go, href, useRoute } from '../lib/router';
+import { lessMotion } from '../lib/device';
 import { AutoText, Avatar, Btn, Empty } from '../components/ui';
 import { EntityPicker } from '../components/EntityPicker';
 import { HoldBtn, Segmented } from '../components/motion';
@@ -94,7 +95,7 @@ function SessionEditor({ s }: { s: Session }) {
   useEffect(() => {
     if (!toSummary) return;
     const t = setTimeout(() => {
-      summaryBox.current?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      summaryBox.current?.scrollIntoView({ block: 'center', behavior: lessMotion() ? 'auto' : 'smooth' });
       summaryBox.current?.querySelector('textarea')?.focus({ preventScroll: true });
     }, 60);
     return () => clearTimeout(t);

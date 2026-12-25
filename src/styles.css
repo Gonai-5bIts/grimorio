@@ -203,7 +203,6 @@ select.input { cursor: pointer; }
 .brand { display: flex; align-items: center; gap: 9px; color: var(--text); font-family: var(--serif); font-size: 1.2rem; font-weight: 600; padding: 4px 10px; }
 .brand:hover { text-decoration: none; }
 .brand svg { color: var(--accent); }
-.brand.big { font-size: 1.6rem; padding: 0; }
 .campaign-switch {
   display: flex; align-items: center; gap: 6px; padding: 9px 10px; border-radius: var(--radius-sm);
   background: var(--surface); border: 1px solid var(--line); color: var(--text); font-size: .88rem; font-weight: 500; margin-bottom: 8px;
@@ -289,20 +288,9 @@ select.input { cursor: pointer; }
 .session-num.lg { min-width: 36px; height: 36px; font-size: 1.05rem; }
 
 /* ---------- campanhas ---------- */
-.campaigns-page { max-width: 1040px; margin: 0 auto; padding: 48px 28px; }
-.campaigns-head { display: flex; flex-direction: column; gap: 10px; margin-bottom: 40px; max-width: 60ch; }
-.campaigns-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 18px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
 .create-card { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 20px; animation: rise .2s var(--ease); }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
-.campaign-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
-.campaign-card { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); transition: border-color .15s, transform .15s var(--ease); }
-.campaign-card:hover { border-color: var(--line-2); transform: translateY(-2px); }
-.campaign-link { display: flex; flex-direction: column; gap: 8px; padding: 20px; color: var(--text); height: 100%; }
-.campaign-link:hover { text-decoration: none; }
-.campaign-link h2 { font-family: var(--serif); font-size: 1.3rem; font-weight: 560; padding-right: 64px; }
-.campaign-link p { color: var(--text-2); font-size: .9rem; }
-.campaign-tools { position: absolute; top: 12px; right: 12px; display: flex; gap: 2px; }
 
 /* ---------- visão geral ---------- */
 .quick-create { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
@@ -629,6 +617,9 @@ select.input { cursor: pointer; }
   .hold-btn.is-holding::before { transition-duration: var(--hold) !important; }
   .btn-magnet { translate: none; }
 }
+:root[data-motion='off'] *, :root[data-motion='off'] *::before, :root[data-motion='off'] *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+:root[data-motion='off'] .hold-btn.is-holding::before { transition-duration: var(--hold) !important; }
+:root[data-motion='off'] .btn-magnet { translate: none; }
 .map-loading { padding: 32px; }
 
 /* ---------- desfazer / lembrete ---------- */

@@ -29,7 +29,13 @@ export default function App() {
   const route = useRoute();
   const closeDrawer = useUI((s) => s.closeDrawer);
   useEffect(() => { void loadFolder(); }, []);
+  const wanted = route.campaignId ? route.query.get('abrir') : null; // busca e constelação da tela inicial: abre direto na ficha
   useEffect(() => { closeDrawer(); }, [route.campaignId, closeDrawer]);
+  useEffect(() => {
+    if (!wanted) return;
+    useUI.getState().openEntity(wanted, true);
+    history.replaceState(null, '', location.hash.split('?')[0]); // recarregar a página não reabre a ficha
+  }, [wanted]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !useUI.getState().confirmReq && useUI.getState().drawer.length) useUI.getState().closeDrawer();

@@ -46,12 +46,12 @@ const HowItWorks = ({ on }: { on: boolean }) => (
   </details>
 );
 
-/** Configurações: ligar, ver quando copiou e desligar. */
-export function FolderPanel({ campaignId }: { campaignId: Id }) {
+/** Configurações: ligar, ver quando copiou e desligar. Sem `campaignId`, fala de todas. */
+export function FolderPanel({ campaignId }: { campaignId?: Id }) {
   const { status, name, error, at } = useFolder();
   const a = useFolderActions();
   const [last, setLast] = useState<number>();
-  useEffect(() => { let on = true; void lastCopy(campaignId).then((r) => { if (on) setLast(r?.at); }, () => {}); return () => { on = false; }; }, [campaignId, at, status]);
+  useEffect(() => { if (!campaignId) return; let on = true; void lastCopy(campaignId).then((r) => { if (on) setLast(r?.at); }, () => {}); return () => { on = false; }; }, [campaignId, at, status]);
   if (!canUseFolder()) {
     return (
       <section className="panel">
