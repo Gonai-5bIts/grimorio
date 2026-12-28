@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/db';
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useRef, useState } from 'react';
 import { Map as MapIcon, Swords, Check, Clock, PauseCircle, Plus, X, Send, Flag, Search as SearchIcon, Eye, EyeOff } from 'lucide-react';
 import type { ItemStatus, Session } from '../db/types';
 import { pickSession, useCampaign, useResolve } from '../lib/campaign';
@@ -64,16 +64,19 @@ function Table({ s }: { s: Session }) {
   const hits = useMemo(() => searchAll(dq, d.entities, []).slice(0, 8), [dq, d.entities]);
   const logLines = s.notes.split('\n').filter((l) => l.trim());
 
+  // se a gravação falhar, o texto volta para o campo, junto do que já tiver sido escrito depois
+  const typed = useRef({ log, item: newItem }); typed.current = { log, item: newItem };
+  const giveBack = (t: string, now: string) => [t, now.trim()].filter(Boolean).join(' ');
   const addLog = () => {
     const t = log.trim(); if (!t) return;
     const hh = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-    up((c) => ({ notes: `${c.notes.trimEnd()}${c.notes.trim() ? '\n' : ''}- [${hh}] ${t}` }));
     setLog('');
+    void up((c) => ({ notes: `${c.notes.trimEnd()}${c.notes.trim() ? '\n' : ''}- [${hh}] ${t}` })).then((ok) => { if (!ok) setLog(giveBack(t, typed.current.log)); });
   };
   const addItem = () => {
     const t = newItem.trim(); if (!t) return;
-    up((c) => ({ items: [...c.items, { id: uid(), kind: 'event', text: t, status: 'planned' }] }));
     setNewItem('');
+    void up((c) => ({ items: [...c.items, { id: uid(), kind: 'event', text: t, status: 'planned' }] })).then((ok) => { if (!ok) setNewItem(giveBack(t, typed.current.item)); });
   };
   const toggleScene = (id: string) => up((c) => ({ linkedIds: c.linkedIds.includes(id) ? c.linkedIds.filter((x) => x !== id) : [...c.linkedIds, id] }));
   const finish = async () => {

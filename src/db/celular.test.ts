@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { db } from './db';
-import { createCampaign, createEntity, createRelationship, createSession, deleteCampaign, deleteRelationship, deleteSession, updateEntity, updateSession } from './repo';
+import { createCampaign, createEntity, createRelationship, createSession, deleteCampaign, deleteEntity, deleteRelationship, deleteSession, setCover, updateEntity, updateSession } from './repo';
 import { encode } from '../lib/image';
 import { installHistory, undo, undoable } from '../lib/history';
 import { searchAll } from '../lib/search';
@@ -17,12 +17,12 @@ it('desfazer uma remoção devolve só ela, mesmo com edições depois', async (
   await updateEntity(a.id, (e) => ({ summary: 'nova', tags: [...e.tags, 'w'] }));
   const photo = await undoable(c.id, () => updateEntity(a.id, { image: '' }));
   expect((await db.images.get(a.id))).toBeUndefined();
-  expect(await back!()).toBe(true);
+  expect(await back!()).toBe('done');
   expect((await ent(a.id)).tags).toEqual(['x', 'y', 'z', 'w']);
   expect((await ent(a.id)).summary).toBe('nova');
-  expect(await photo!()).toBe(true);
+  expect(await photo!()).toBe('done');
   expect((await db.images.get(a.id))!.data).toContain('webp');
-  expect(await back!()).toBe(false); // segundo toque não faz nada
+  expect(await back!()).toBe('before'); // segundo toque não faz nada
 });
 
 it('segredo, conexão e item do roteiro também voltam; o que foi desfeito pelas setas não volta em dobro', async () => {
@@ -39,7 +39,7 @@ it('segredo, conexão e item do roteiro também voltam; o que foi desfeito pelas
   expect((await ent(a.id)).secrets!.map((x) => x.text)).toEqual(['s1', 's2']);
   expect(await db.relationships.get(r!.id)).toBeTruthy();
   await undo(c.id);
-  expect(await item!()).toBe(false);
+  expect(await item!()).toBe('before');
   expect((await db.sessions.get(s.id))!.items.map((i) => i.text)).toEqual(['um', 'dois']);
   expect(await undoable(c.id, async () => {})).toBeNull();
 });
@@ -74,4 +74,22 @@ it('excluir a sessão ou a campanha leva os rascunhos do Modo mesa junto', async
   ls.outra = '1';
   await deleteSession(s.id); expect(Object.keys(ls)).toEqual([`grimorio:rascunho:${t.id}:registro`, 'outra']);
   await deleteCampaign(c.id); expect(Object.keys(ls)).toEqual(['outra']);
+});
+
+it('desfazer depois que o dono foi excluído não deixa nada solto; pelas setas, a exclusão em cascata volta inteira', async () => {
+  const c = await createCampaign('C'); const px = 'data:image/webp;base64,AA==';
+  const a = await createEntity(c.id, 'character', { name: 'Ana', image: px }); const b = await createEntity(c.id, 'location', { name: 'Forte' });
+  const r = await createRelationship(c.id, a.id, b.id, null, 'x');
+  const rel = await undoable(c.id, () => deleteRelationship(r!.id)); const pic = await undoable(c.id, () => updateEntity(a.id, { image: '' }));
+  await undoable(c.id, () => deleteEntity(a.id));
+  expect(await rel!()).toBe('gone'); expect(await db.relationships.get(r!.id)).toBeUndefined();
+  expect(await db.images.get(a.id)).toBeUndefined();
+  await undo(c.id); expect((await ent(a.id)).name).toBe('Ana'); // a ficha voltou: agora há dono
+  expect(await pic!()).toBe('done'); expect((await db.images.get(a.id))!.data).toBe(px);
+  const r2 = await createRelationship(c.id, a.id, b.id, null, 'y'); await undoable(c.id, () => deleteEntity(a.id));
+  await undo(c.id); expect(await db.relationships.get(r2!.id)).toBeTruthy(); expect(await db.images.get(a.id)).toBeTruthy();
+  await setCover(c.id, { kind: 'image' }, px); const cover = await undoable(c.id, () => setCover(c.id, null));
+  expect(await cover!()).toBe('done'); expect(await db.images.get(c.id)).toBeTruthy();
+  const last = await undoable(c.id, () => updateEntity(a.id, { image: '' })); await deleteCampaign(c.id);
+  expect(await last!()).toBe('gone'); expect(await db.images.where('campaignId').equals(c.id).count()).toBe(0);
 });

@@ -117,6 +117,15 @@ export async function withoutHistory<T>(fn: () => Promise<T>): Promise<T> {
   try { return await fn(); } finally { suppress--; }
 }
 
+/** O que este registro precisa que exista para não ficar solto no banco. */
+const owners = (c: Change): [TableName, Id][] => {
+  const b = c.before;
+  if (c.table === 'relationships') return [['entities', b.sourceId], ['entities', b.targetId]];
+  if (c.table === 'mapImages') return [['maps', c.key]];
+  if (c.table === 'images' && c.key !== b.campaignId) return [['entities', c.key]]; // a capa mora com o id da campanha
+  return [['campaigns', b.campaignId]];
+};
+
 async function apply(step: Step): Promise<Step> {
   return withoutHistory(() => db.transaction('rw', [db.entities, db.images, db.maps, db.mapImages, db.relationships, db.sessions, db.campaigns], async () => {
     const inverse: Change[] = [];
@@ -139,6 +148,14 @@ async function apply(step: Step): Promise<Step> {
       inverse.push({ table: c.table, key: c.key, before: cur ? structuredClone(cur) : null });
       if (c.before) await t.put(c.before); else await t.delete(c.key);
     }
+    // quem era dono pode ter sido excluído depois (no aviso, dá para desfazer fora de ordem): nada volta solto
+    for (const c of step.changes) {
+      if (!c.before || c.after) continue;
+      const found = await Promise.all(owners(c).map(([t, id]) => db.table(t).get(id)));
+      if (found.every(Boolean)) continue;
+      await db.table(c.table).delete(c.key);
+      inverse.splice(inverse.findIndex((x) => x.table === c.table && x.key === c.key), 1);
+    }
     return { campaignId: step.campaignId, label: step.label, changes: inverse.reverse() };
   }));
 }
@@ -154,8 +171,9 @@ export async function undo(campaignId: Id): Promise<string | null> {
 }
 
 /** Executa `fn` como um passo só dela e devolve quem desfaz exatamente esse passo, mesmo com edições depois.
- *  Quem desfaz responde `false` se o passo já não estava lá (desfeito pelas setas). `null`: nada mudou. */
-export async function undoable(campaignId: Id, fn: () => Promise<unknown>): Promise<(() => Promise<boolean>) | null> {
+ *  Quem desfaz responde 'before' se o passo já não estava lá (desfeito pelas setas) e 'gone' se o dono do que
+ *  saiu foi excluído depois. `null`: nada mudou. */
+export async function undoable(campaignId: Id, fn: () => Promise<unknown>): Promise<(() => Promise<'done' | 'before' | 'gone'>) | null> {
   flush();
   const st = stackOf(campaignId);
   const last = st.undo.at(-1);
@@ -166,11 +184,13 @@ export async function undoable(campaignId: Id, fn: () => Promise<unknown>): Prom
   return async () => {
     flush();
     const i = st.undo.indexOf(step);
-    if (i < 0) return false;
+    if (i < 0) return 'before';
     st.undo.splice(i, 1);
-    try { st.redo.push(await apply(step)); } catch (e) { st.undo.splice(i, 0, step); throw e; }
+    let back: Step;
+    try { back = await apply(step); } catch (e) { st.undo.splice(i, 0, step); throw e; }
+    if (back.changes.length) st.redo.push(back);
     notify();
-    return true;
+    return back.changes.length ? 'done' : 'gone';
   };
 }
 

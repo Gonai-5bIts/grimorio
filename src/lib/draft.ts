@@ -11,7 +11,8 @@ export function useDraft(owner: Id, field: string): [string, (v: string) => void
   const [text, setText] = useState(() => read(key));
   return [text, (v) => {
     setText(v);
-    try { if (v) localStorage.setItem(key, v); else localStorage.removeItem(key); } catch { /* sem espaço: vale só nesta tela */ }
+    // apaga antes de gravar: se o novo não couber, um texto antigo não pode voltar no lugar dele
+    try { localStorage.removeItem(key); if (v) localStorage.setItem(key, v); } catch { /* sem espaço: vale só nesta tela */ }
   }];
 }
 

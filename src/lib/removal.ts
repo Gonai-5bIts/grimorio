@@ -14,6 +14,7 @@ export async function removeWithUndo(campaignId: Id, text: string, remove: () =>
     const done = await save(back);
     if (done === undefined) return;
     useUI.getState().markRestored();
-    if (!done) toast('Isso já tinha sido desfeito.', 'info');
+    if (done === 'before') toast('Isso já tinha sido desfeito.', 'info');
+    if (done === 'gone') toast('Não há mais onde devolver: a ficha ou a campanha foi excluída.', 'info');
   } });
 }
