@@ -38,3 +38,6 @@ export function holdQuestion(hint: string): { title: string; message: string; ve
   const title = cap((m?.[1] ?? t).trim());
   return { title: `${title}?`, message: m?.[2] || 'Confirme para continuar.', verb: title.split(' ')[0] };
 }
+
+/** Texto cortado para caber num aviso. */
+export const short = (t: string, max = 40) => (t.length > max ? `${t.slice(0, max).trimEnd()}…` : t);

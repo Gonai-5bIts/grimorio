@@ -66,6 +66,7 @@ export function SearchPage() {
                   <span className="row gap-sm"><strong>{h.entity.name}</strong><KindChip kind={h.entity.kind} text={h.entity.category || KINDS[h.entity.kind].label} />{h.entity.favorite && <Star size={12} className="fav-mark" fill="currentColor" />}</span>
                   {h.matchedTag && <span className="tag sm">#{h.matchedTag}</span>}
                   {h.snippet && <span className="muted small block">{h.snippet}</span>}
+                  {h.secret && <span className="muted small block">Encontrado em um segredo do mestre. Abra a ficha para ler.</span>}
                 </span>
               </button>
             </li>

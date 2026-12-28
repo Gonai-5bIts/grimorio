@@ -214,7 +214,7 @@ export function SelectField({
   );
 }
 
-export function TagInput({ tags, onChange, suggestions }: { tags: string[]; onChange: (t: string[]) => void; suggestions: string[] }) {
+export function TagInput({ tags, onChange, onRemove, suggestions }: { tags: string[]; onChange: (t: string[]) => void; onRemove: (t: string) => void; suggestions: string[] }) {
   const [draft, setDraft] = useState('');
   const listId = useId();
   const add = (raw: string) => {
@@ -227,7 +227,7 @@ export function TagInput({ tags, onChange, suggestions }: { tags: string[]; onCh
       {tags.map((t) => (
         <span key={t} className="tag">
           #{t}
-          <button type="button" aria-label={`Remover etiqueta ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))}><X size={12} /></button>
+          <button type="button" aria-label={`Remover etiqueta ${t}`} onClick={() => onRemove(t)}><X size={12} /></button>
         </span>
       ))}
       <input
@@ -235,7 +235,7 @@ export function TagInput({ tags, onChange, suggestions }: { tags: string[]; onCh
         onChange={(e) => (e.target.value.endsWith(',') ? add(e.target.value.slice(0, -1)) : setDraft(e.target.value))}
         onKeyDown={(e) => {
           if (e.key === 'Enter') { e.preventDefault(); add(draft); }
-          if (e.key === 'Backspace' && !draft && tags.length) onChange(tags.slice(0, -1));
+          if (e.key === 'Backspace' && !draft && tags.length) onRemove(tags[tags.length - 1]);
         }}
         onBlur={() => draft && add(draft)}
       />

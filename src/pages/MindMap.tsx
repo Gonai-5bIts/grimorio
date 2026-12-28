@@ -8,7 +8,7 @@ import {
   type InternalNode, type OnBeforeDelete,
 } from '@xyflow/react';
 import {
-  Plus, Filter, X, ArrowLeft, ArrowLeftRight, Trash2, Star, Lock, Network, Eye, EyeOff,
+  Plus, Filter, Move, X, ArrowLeft, ArrowLeftRight, Trash2, Star, Lock, Network, Eye, EyeOff,
 } from 'lucide-react';
 import type { Entity, EntityKind, Id } from '../db/types';
 import { useCampaign } from '../lib/campaign';
@@ -16,6 +16,7 @@ import { KINDS, KIND_ORDER, likelyRelation } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { save } from '../lib/save';
 import { relinked } from '../lib/format';
+import { removeWithUndo } from '../lib/removal';
 import {
   createEntity, createRelationship, deleteEntity, deleteRelationship, renameLinks, setPosition, setPositions, updateEntity, updateRelationship,
 } from '../db/repo';
@@ -69,6 +70,10 @@ function MapInner() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   useEffect(() => { localStorage.setItem(fkey, JSON.stringify({ hidden, tag, showDerived, soft })); }, [fkey, hidden, tag, showDerived, soft]);
 
+  // no toque, o dedo quase sempre começa em cima de um cartão: arrastar move o mapa, e mudar cartões de lugar é
+  // um modo à parte. Vale o ponteiro em uso, não o tamanho da tela (há computador com tela de toque)
+  const [touch, setTouch] = useState(() => matchMedia('(pointer: coarse)').matches);
+  const [moving, setMoving] = useState(false);
   const [selEdge, setSelEdge] = useState<Id | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; fx: number; fy: number } | null>(null);
 
@@ -267,7 +272,10 @@ function MapInner() {
   const selRel = selEdge ? d.relationships.find((r) => r.id === selEdge) : undefined;
 
   return (
-    <div className={`map-wrap reveal ${tidying ? 'is-tidying' : ''}`} ref={wrap}
+    <div className={`map-wrap reveal ${tidying ? 'is-tidying' : ''}`} ref={wrap} data-touch={touch || undefined}
+      onPointerDownCapture={(ev) => setTouch(ev.pointerType === 'touch')}
+      // a biblioteca marca as linhas como "não arrastam o mapa"; com o dedo, isso o travaria a cada linha tocada
+      onTouchStartCapture={(ev) => (ev.target as Element).closest('.react-flow__edge')?.classList.remove('nopan')}
       onDoubleClick={(ev) => {
         if (!(ev.target as HTMLElement).classList.contains('react-flow__pane')) return;
         const b = wrap.current!.getBoundingClientRect();
@@ -277,6 +285,7 @@ function MapInner() {
       <ReactFlow<ENode, EEdge>
         nodes={nodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
+        nodesDraggable={!touch || moving} nodesConnectable={!touch}
         onNodeDragStart={onNodeDragStart} onNodeDragStop={onNodeDragStop}
         onNodeClick={onNodeClick} onNodeMouseEnter={(_, n) => setHover(n.id)} onNodeMouseLeave={() => setHover(null)}
         onEdgeClick={(_, e) => { if (!e.data?.derived) setSelEdge(e.id); }}
@@ -316,6 +325,9 @@ function MapInner() {
             Filtros{hidden.length || tag ? ` (${hidden.length + (tag ? 1 : 0)})` : ''}
           </Btn>
           <Btn size="sm" variant="subtle" icon={<Network size={14} />} onClick={tidy} title="Redesenhar como mapa mental, com o elemento mais ligado no centro">Organizar</Btn>
+          {touch && <Btn size="sm" variant={moving ? 'primary' : 'subtle'} icon={<Move size={14} />} aria-pressed={moving} onClick={() => setMoving(!moving)}
+            title="Ligado, arrastar um cartão muda ele de lugar. Desligado, arrastar move o mapa">Mover cartões</Btn>}
+          {touch && moving && <p className="map-moving" role="status">Arraste um cartão para mudar o lugar dele. Para parar, toque de novo em Mover cartões.</p>}
         </Panel>
 
         {filtersOpen && (
@@ -413,7 +425,7 @@ function RelationEditor({ relId, onClose }: { relId: Id; onClose: () => void }) 
       <div className="row gap">
         <Btn size="sm" icon={<ArrowLeftRight size={14} />} onClick={() => up({ sourceId: r.targetId, targetId: r.sourceId })}>Inverter</Btn>
         <span className="grow" />
-        <Btn size="sm" variant="danger" icon={<Trash2 size={14} />} onClick={async () => { await save(() => deleteRelationship(r.id)); onClose(); }}>Excluir</Btn>
+        <Btn size="sm" variant="danger" icon={<Trash2 size={14} />} onClick={async () => { await removeWithUndo(d.campaign.id, 'Conexão removida.', () => deleteRelationship(r.id)); onClose(); }}>Excluir</Btn>
       </div>
     </div>
   );

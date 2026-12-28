@@ -8,7 +8,9 @@ import { secretsOf } from '../lib/links';
 import { KINDS, likelyRelation } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { flushPending, save, saved } from '../lib/save';
-import { relinked } from '../lib/format';
+import { openSession } from '../lib/open-session';
+import { relinked, short } from '../lib/format';
+import { removeWithUndo } from '../lib/removal';
 import { trapTab } from './Overlays';
 import {
   createEntity, createRelationship, deleteEntity, deleteRelationship, renameLinks, updateEntity, uid, type Patch,
@@ -152,7 +154,7 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
 
         {reading ? <SheetReader e={e} conns={conns} /> : <>
         <div className="sheet-head">
-          {e.kind !== 'note' && <ImagePicker e={e} onChange={(image) => up({ image })} onError={(m) => toast(m, 'error')} />}
+          {e.kind !== 'note' && <ImagePicker e={e} onChange={(image) => (image ? up({ image }) : void removeWithUndo(e.campaignId, 'Imagem removida.', () => updateEntity(e.id, { image })))} onError={(m) => toast(m, 'error')} />}
           <div className="grow">
             <AutoText value={e.name} saveKey={`${e.id}:name`} onCommit={commitName}
               inputClass="title-input" placeholder="Nome" fallback="Sem nome" autoFocus={e.name.endsWith('sem nome')} />
@@ -217,7 +219,8 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
 
         <section className="block">
           <h4>Etiquetas</h4>
-          <TagInput tags={e.tags} suggestions={allTags} onChange={(tags) => up({ tags })} />
+          <TagInput tags={e.tags} suggestions={allTags} onChange={(tags) => up({ tags })}
+            onRemove={(t) => void removeWithUndo(e.campaignId, `Etiqueta #${t} removida.`, () => updateEntity(e.id, (c) => ({ tags: c.tags.filter((x) => x !== t) })))} />
         </section>
 
         <Connections e={e} conns={conns} />
@@ -231,7 +234,7 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
             <h4><CalendarDays size={14} /> Aparece nas sessões</h4>
             <ul className="link-list">
               {sessions.map((s) => (
-                <li key={s.id}><button type="button" className="link-row" onClick={() => go(e.campaignId, 'sessoes', s.id)}>
+                <li key={s.id}><button type="button" className="link-row" onClick={() => openSession(e.campaignId, s.id)}>
                   <span className="session-num">{s.number}</span><span className="grow">{s.title}</span><span className="muted small">{s.date}</span>
                 </button></li>
               ))}
@@ -295,7 +298,7 @@ function MentionedIn({ e }: { e: Entity }) {
           </button></li>
         ))}
         {m.sessions.map((s) => (
-          <li key={s.id}><button type="button" className="link-row" onClick={() => go(e.campaignId, 'sessoes', s.id)}>
+          <li key={s.id}><button type="button" className="link-row" onClick={() => openSession(e.campaignId, s.id)}>
             <span className="session-num">{s.number}</span><span className="grow">{s.title}</span><span className="muted small">Sessão</span>
           </button></li>
         ))}
@@ -334,7 +337,10 @@ function SecretList({ e, up, suggest }: { e: Entity; up: (p: Patch<Entity>) => v
                   onClick={() => set(x.id, { revealed: !x.revealed, revealedIn: !x.revealed ? lastPlayed?.id ?? null : null })}
                   title={x.revealed ? 'Revelado aos jogadores. Clique para desfazer' : 'Marcar como revelado'}>{x.revealed ? 'Revelado' : 'Oculto'}</Btn>
                 <Btn size="sm" variant="ghost" icon={<X size={14} />} aria-label="Remover segredo" title="Remover segredo"
-                  onClick={() => edit((cur) => cur.filter((y) => y.id !== x.id))} />
+                  onClick={() => {
+                    const rest = (c: Entity) => ({ secrets: secretsOf(c).filter((y) => y.id !== x.id) });
+                    if (x.text.trim() || x.clueIds.length) void removeWithUndo(e.campaignId, 'Segredo removido.', () => updateEntity(e.id, rest)); else up(rest);
+                  }} />
               </div>
               <div className="clue-row">
                 <span className={`clue-count ${low ? 'low' : ''}`} title={low ? `A regra das ${CLUES_GOAL} pistas sugere pelo menos ${CLUES_GOAL}` : undefined}>
@@ -344,7 +350,7 @@ function SecretList({ e, up, suggest }: { e: Entity; up: (p: Patch<Entity>) => v
                   <span key={c.id} className="linked-chip">
                     <button type="button" onClick={() => openEntity(c.id)}><Avatar e={c} size={18} />{c.name}</button>
                     <button type="button" className="x" aria-label={`Remover pista ${c.name}`} title="Remover pista"
-                      onClick={() => setClues(x.id, (ids) => ids.filter((y) => y !== c.id))}><X size={11} /></button>
+                      onClick={() => void removeWithUndo(e.campaignId, `Pista removida: ${c.name}`, () => updateEntity(e.id, (cur) => ({ secrets: secretsOf(cur).map((y) => (y.id === x.id ? { ...y, clueIds: y.clueIds.filter((z) => z !== c.id) } : y)) })))}><X size={11} /></button>
                   </span>
                 ))}
                 <Btn size="sm" variant="ghost" icon={picking === x.id ? <X size={13} /> : <Plus size={13} />} onClick={() => setPicking(picking === x.id ? null : x.id)}>
@@ -396,7 +402,7 @@ function CustomFields({ e, up }: { e: Entity; up: (p: Patch<Entity>) => void }) 
           <Btn size="sm" variant="ghost" icon={<Lock size={14} />} aria-pressed={!!f.secret} title={f.secret ? 'Secreto (só o mestre)' : 'Marcar como secreto'}
             aria-label="Alternar segredo" onClick={() => set(f.id, { secret: !f.secret })} className={f.secret ? 'on' : ''} />
           <Btn size="sm" variant="ghost" icon={<X size={14} />} aria-label="Remover campo" title="Remover campo"
-            onClick={() => up((c) => ({ customFields: c.customFields.filter((x) => x.id !== f.id) }))} />
+            onClick={() => void removeWithUndo(e.campaignId, `Campo removido: ${short(f.label || 'sem nome')}`, () => updateEntity(e.id, (c) => ({ customFields: c.customFields.filter((x) => x.id !== f.id) })))} />
         </div>
       ))}
     </section>
@@ -445,7 +451,7 @@ function Connections({ e, conns }: { e: Entity; conns: Connection[] }) {
         <span className="grow">{c.other.name}</span>
         <ChevronRight size={14} className="muted" />
       </button>
-      {c.relId && <Btn size="sm" variant="ghost" icon={<X size={13} />} aria-label="Remover conexão" title="Remover conexão" onClick={() => save(() => deleteRelationship(c.relId!))} />}
+      {c.relId && <Btn size="sm" variant="ghost" icon={<X size={13} />} aria-label="Remover conexão" title="Remover conexão" onClick={() => void removeWithUndo(e.campaignId, `Conexão com "${c.other.name}" removida.`, () => deleteRelationship(c.relId!))} />}
     </li>
   );
 

@@ -50,7 +50,7 @@ export const useUI = create<UI>((set, get) => ({
   toast: (text, tone = 'ok', action) => {
     const id = ++toastSeq;
     set((s) => ({ toasts: [...s.toasts, { id, text, tone, action }] }));
-    setTimeout(() => get().dismissToast(id), tone === 'error' ? 7000 : 3800);
+    setTimeout(() => get().dismissToast(id), tone === 'error' || action ? 7000 : Math.max(3800, text.length * 50)) /* texto comprido fica mais, para dar tempo de ler */;
   },
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
   confirmReq: null,

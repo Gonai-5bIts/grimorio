@@ -10,6 +10,7 @@ import './home.css';
 import App from './App';
 import { Boundary } from './components/Boundary';
 import { requestPersistence } from './db/db';
+import { iosBrowser } from './lib/device';
 import { installHistory } from './lib/history';
 import { useUI } from './lib/store';
 
@@ -18,7 +19,9 @@ requestPersistence().then((ok) => {
   localStorage.setItem('grimorio:persistente', ok ? '1' : '0'); // o lembrete de exportar fica mais insistente sem isso
   if (!ok && !localStorage.getItem('grimorio:aviso-persistencia')) {
     localStorage.setItem('grimorio:aviso-persistencia', '1');
-    useUI.getState().toast('Este navegador pode apagar os dados do site se faltar espaço. Instale o app (menu do navegador) ou exporte as campanhas de vez em quando.', 'info');
+    useUI.getState().toast(iosBrowser()
+      ? 'O iPhone e o iPad podem apagar suas campanhas se você ficar 7 dias usando o navegador sem abrir o Grimório. Exporte de vez em quando. Veja como em Configurações, Seus dados.'
+      : 'Este navegador pode apagar os dados do site se faltar espaço. Instale o app (menu do navegador) ou exporte as campanhas de vez em quando.', 'info');
   }
 });
 

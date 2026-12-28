@@ -6,10 +6,11 @@ import type { ItemStatus, Session, SessionItem } from '../db/types';
 import { useCampaign, useLinkSuggest } from '../lib/campaign';
 import { useUI } from '../lib/store';
 import { flushPending, save, saved } from '../lib/save';
-import { plural, showDay } from '../lib/format';
+import { plural, short, showDay } from '../lib/format';
 import { createSession, deleteSession, updateSession, uid, type Patch } from '../db/repo';
 import { go, href, useRoute } from '../lib/router';
 import { lessMotion } from '../lib/device';
+import { removeWithUndo } from '../lib/removal';
 import { AutoText, Avatar, Btn, Empty } from '../components/ui';
 import { EntityPicker } from '../components/EntityPicker';
 import { HoldBtn, Segmented } from '../components/motion';
@@ -75,6 +76,10 @@ function SessionEditor({ s }: { s: Session }) {
   const linked = s.linkedIds.map((id) => d.byId.get(id)).filter(Boolean) as NonNullable<ReturnType<typeof d.byId.get>>[];
 
   const setItem = (id: string, patch: Partial<SessionItem>) => up((c) => ({ items: c.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) }));
+  const dropItem = (i: SessionItem) => {
+    const rest = (c: Session) => ({ items: c.items.filter((x) => x.id !== i.id) });
+    if (i.text.trim()) void removeWithUndo(s.campaignId, `Item removido: ${short(i.text)}`, () => updateSession(s.id, rest)); else void up(rest); // item em branco não faz falta
+  };
   const addItem = (kind: SessionItem['kind']) => up((c) => ({ items: [...c.items, { id: uid(), kind, text: '', status: 'planned' }] }));
 
   const carry = async () => {
@@ -130,7 +135,7 @@ function SessionEditor({ s }: { s: Session }) {
                   <I size={15} /><span>{st.label}</span>
                 </button>
                 <AutoText value={i.text} saveKey={`${s.id}:item:${i.id}`} onCommit={(text) => setItem(i.id, { text })} className="grow" placeholder="Descreva…" autoFocus={!i.text} />
-                <Btn size="sm" variant="ghost" icon={<X size={14} />} aria-label="Remover item" title="Remover" onClick={() => up((c) => ({ items: c.items.filter((x) => x.id !== i.id) }))} />
+                <Btn size="sm" variant="ghost" icon={<X size={14} />} aria-label="Remover item" title="Remover" onClick={() => dropItem(i)} />
               </li>
             );
           })}
@@ -190,7 +195,7 @@ function SessionEditor({ s }: { s: Session }) {
                   {linked.map((e) => (
                     <li key={e.id} className="linked-chip">
                       <button type="button" onClick={() => openEntity(e.id)}><Avatar e={e} size={22} />{e.name}</button>
-                      <button type="button" className="x" aria-label={`Desvincular ${e.name}`} title="Desvincular" onClick={() => up((c) => ({ linkedIds: c.linkedIds.filter((x) => x !== e.id) }))}><X size={12} /></button>
+                      <button type="button" className="x" aria-label={`Desvincular ${e.name}`} title="Desvincular" onClick={() => void removeWithUndo(s.campaignId, `"${e.name}" saiu da sessão.`, () => updateSession(s.id, (c) => ({ linkedIds: c.linkedIds.filter((x) => x !== e.id) })))}><X size={12} /></button>
                     </li>
                   ))}
                 </ul>

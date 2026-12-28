@@ -153,6 +153,27 @@ export async function undo(campaignId: Id): Promise<string | null> {
   return step.label;
 }
 
+/** Executa `fn` como um passo só dela e devolve quem desfaz exatamente esse passo, mesmo com edições depois.
+ *  Quem desfaz responde `false` se o passo já não estava lá (desfeito pelas setas). `null`: nada mudou. */
+export async function undoable(campaignId: Id, fn: () => Promise<unknown>): Promise<(() => Promise<boolean>) | null> {
+  flush();
+  const st = stackOf(campaignId);
+  const last = st.undo.at(-1);
+  await fn();
+  flush();
+  const step = st.undo.at(-1);
+  if (!step || step === last) return null;
+  return async () => {
+    flush();
+    const i = st.undo.indexOf(step);
+    if (i < 0) return false;
+    st.undo.splice(i, 1);
+    try { st.redo.push(await apply(step)); } catch (e) { st.undo.splice(i, 0, step); throw e; }
+    notify();
+    return true;
+  };
+}
+
 export async function redo(campaignId: Id): Promise<string | null> {
   flush();
   const st = stackOf(campaignId);

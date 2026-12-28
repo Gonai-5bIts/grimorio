@@ -1,3 +1,4 @@
+import { dropDrafts } from '../lib/draft';
 import { withoutHistory } from '../lib/history';
 import { db } from './db';
 import type {
@@ -46,6 +47,7 @@ export const setCover = (id: Id, cover: CampaignCover | null, image = '') =>
 
 export const deleteCampaign = (id: Id) => withoutHistory(() => deleteCampaignRaw(id));
 async function deleteCampaignRaw(id: Id) {
+  const sessions = await db.sessions.where('campaignId').equals(id).primaryKeys();
   await db.transaction('rw', [db.campaigns, db.entities, db.images, db.relationships, db.sessions, db.backups, db.maps, db.mapImages], async () => {
     await db.maps.where('campaignId').equals(id).delete();
     await db.mapImages.where('campaignId').equals(id).delete();
@@ -56,6 +58,7 @@ async function deleteCampaignRaw(id: Id) {
     await db.backups.where('campaignId').equals(id).delete();
     await db.campaigns.delete(id);
   });
+  sessions.forEach(dropDrafts);
 }
 
 // ---------- Entidades ----------
@@ -250,6 +253,7 @@ export async function deleteSession(id: Id) {
     }
     await db.sessions.delete(id);
   });
+  dropDrafts(id);
 }
 
 // ---------- Mapas ----------

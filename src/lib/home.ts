@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/db';
 import { isAnimated, MAX_ANIMATED, MAX_ANIMATED_SIDE } from './animated';
 import type { Campaign, CampaignCover, CampaignMap, Entity, Id, Relationship, Session } from '../db/types';
+import { encode } from './image';
 import { KINDS } from './kinds';
 import { buildSky, type Sky } from './stars';
 import { useLook } from './theme';
@@ -103,7 +104,7 @@ export async function shrinkCover(data: string, play: boolean): Promise<string> 
   c.width = Math.max(1, Math.round(img.naturalWidth * k));
   c.height = Math.max(1, Math.round(img.naturalHeight * k));
   c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-  return c.toDataURL('image/webp', 0.8);
+  return encode(c, 0.8);
 }
 let queue: Promise<unknown> = Promise.resolve(); // uma de cada vez: abrir várias imagens grandes juntas estoura a memória
 const thumb = (from: CoverSource['from'], id: Id, at: number, play: boolean) => {

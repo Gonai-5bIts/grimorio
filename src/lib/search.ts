@@ -9,6 +9,8 @@ export interface Hit {
   session?: Session;
   score: number;
   snippet: string;
+  /** o trecho achado está num segredo: a tela avisa, mas não mostra o texto (os jogadores podem estar vendo) */
+  secret?: boolean;
   matchedTag?: string;
 }
 
@@ -19,19 +21,22 @@ export interface Normed {
   name: string;
   tags: string[];
   category: string;
-  bodies: { raw: string; n: string }[];
+  /** os segredos vêm por último: havendo a palavra num texto comum, é ele que aparece */
+  bodies: { raw: string; n: string; secret: boolean }[];
   /** nome + descrição + texto + etiquetas (filtro da biblioteca) */
   all: string;
 }
 const cache = new Map<string, Normed>();
 
 export function normed(e: Entity): Normed {
-  const raws = [
-    e.summary, e.content, e.secret,
+  const custom = (secret: boolean) => e.customFields.filter((f) => !!f.secret === secret).map((f) => `${f.label}: ${f.value}`);
+  const open = [
+    e.summary, e.content,
     ...Object.entries(e.fields).filter(([k]) => !KINDS[e.kind].fields.find((f) => f.key === k)?.ref).map(([, v]) => v),
-    ...e.customFields.map((f) => `${f.label}: ${f.value}`),
-    ...(e.secrets ?? []).map((x) => x.text),
+    ...custom(false),
+    ...(e.secrets ?? []).filter((x) => x.revealed).map((x) => x.text), // os jogadores já sabem
   ].filter(Boolean);
+  const raws = [...open, ...[e.secret, ...custom(true), ...(e.secrets ?? []).filter((x) => !x.revealed).map((x) => x.text)].filter(Boolean)];
   // confere também os textos: renomear um elemento muda os [[links]] dos outros sem contar como edição deles
   const c = cache.get(e.id);
   if (c && c.u === e.updatedAt && c.bodies.length === raws.length && raws.every((r, i) => r === c.bodies[i].raw)) return c;
@@ -40,7 +45,7 @@ export function normed(e: Entity): Normed {
     name: norm(e.name),
     tags: e.tags.map(norm),
     category: norm(e.category),
-    bodies: raws.map((raw) => ({ raw, n: norm(raw) })),
+    bodies: raws.map((raw, i) => ({ raw, n: norm(raw), secret: i >= open.length })),
     all: norm(`${e.name} ${e.summary} ${e.content} ${e.tags.join(' ')}`),
   };
   cache.set(e.id, n);
@@ -72,9 +77,9 @@ export function searchAll(q: string, entities: Entity[], sessions: Session[]): H
     if (x.name === nq) score = 100; else if (x.name.startsWith(nq)) score = 80; else if (x.name.includes(nq)) score = 60;
     if (tag) score = Math.max(score, 50);
     if (x.category.includes(nq)) score = Math.max(score, 30);
-    let snippet = '';
-    for (const b of x.bodies) { if (b.n.includes(nq)) { snippet = snippetOf(b.raw, b.n, nq); score = Math.max(score, 20); break; } }
-    if (score) hits.push({ type: 'entity', entity: e, score: score + (e.favorite ? 5 : 0), snippet, matchedTag: tag });
+    let snippet = ''; let secret = false;
+    for (const b of x.bodies) { if (b.n.includes(nq)) { secret = b.secret; if (!secret) snippet = snippetOf(b.raw, b.n, nq); score = Math.max(score, 20); break; } }
+    if (score) hits.push({ type: 'entity', entity: e, score: score + (e.favorite ? 5 : 0), snippet, secret, matchedTag: tag });
   }
   if (!tagOnly) {
     for (const s of sessions) {

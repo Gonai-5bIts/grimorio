@@ -8,6 +8,8 @@ import { openSample } from '../../lib/open-campaign';
 import { sampleId } from '../../lib/sample-campaign';
 import { useUI } from '../../lib/store';
 import { setMotion, setTheme, useLook, type Motion, type ThemePref } from '../../lib/theme';
+import { iosBrowser } from '../../lib/device';
+import { canUseFolder } from '../../lib/folder';
 import { FolderPanel } from '../FolderCopy';
 import { ImportBtn } from '../ImportReport';
 import { AiGuideBtn, ProgressBtn, Segmented } from '../motion';
@@ -67,9 +69,10 @@ function Storage() {
       {st.quota > 0 && <div className="hs-bar" role="img" aria-label={`${pct.toFixed(0)}% do espaço usado`}><i style={{ scale: `${Math.max(0.006, pct / 100)} 1` }} /></div>}
       <p className="muted small">{(st.used / 1048576).toFixed(1).replace('.', ',')} MB usados{st.quota ? ` de ${(st.quota / 1073741824).toFixed(0)} GB que o navegador reservou` : ''}.{' '}
         {st.safe ? 'Os dados estão protegidos: o navegador não apaga sozinho se faltar espaço.' : 'Se faltar espaço no disco, o navegador pode apagar os dados sem perguntar.'}</p>
+      {iosBrowser() && <p className="small hs-note">No iPhone e no iPad há outro motivo: o sistema pode apagar as campanhas se você usar o navegador por 7 dias sem abrir o Grimório. Exporte de vez em quando. O app da Tela de Início não tem esse limite, mas <strong>começa vazio</strong>: exporte aqui antes, instale (Compartilhar, Adicionar à Tela de Início) e importe o arquivo lá dentro. O que está aqui continua aqui.</p>}
       {!st.safe && <div className="row"><Btn size="sm" icon={<ShieldCheck size={15} />} title="Pede ao navegador para não apagar os dados do Grimório" onClick={async () => {
         const ok = await requestPersistence(); await read().catch(() => {});
-        toast(ok ? 'Pronto: o navegador prometeu guardar os dados.' : 'O navegador não aceitou agora. Instalar o app pelo menu do navegador costuma resolver.', ok ? 'ok' : 'info');
+        toast(ok ? 'Pronto: o navegador prometeu guardar os dados.' : iosBrowser() ? 'O navegador não aceitou agora. Guarde uma cópia: use Backup de tudo, logo acima.' : 'O navegador não aceitou agora. Instalar o app pelo menu do navegador costuma resolver.', ok ? 'ok' : 'info');
       }}>Pedir proteção</Btn></div>}
     </section>
   );
@@ -81,12 +84,28 @@ const DELETES: { v: DeleteChoice; label: string; about: string }[] = [
   { v: 'direct', label: 'Sem backup', about: 'Sem pergunta: segurar a lixeira exclui direto. Não dá para desfazer.' },
 ];
 
+function OtherDevice() {
+  return (
+    <section className="hs-row">
+      <h3>Usar em outro aparelho</h3>
+      <p className="muted small">A campanha feita no computador não aparece sozinha no celular, nem o contrário. Para levar:</p>
+      <ol className="hs-steps small">
+        <li>No aparelho onde ela está, toque em <strong>Exportar</strong> no cartão da campanha (a seta para baixo).</li>
+        <li>Mande o arquivo para você mesmo: WhatsApp, e-mail ou Drive.</li>
+        <li>No outro aparelho, abra o Grimório e toque em <strong>Importar</strong>.</li>
+      </ol>
+      <p className="muted small">Depois disso são duas cópias separadas: o que mudar em uma não muda na outra, e importar de novo cria mais uma.</p>
+    </section>
+  );
+}
+
 function Data() {
   const choice = useDeleteChoice((s) => s.choice);
+  const folder = canUseFolder(); // sem suporte (celular), a cópia em pasta só ocuparia o alto da tela
   return (
     <>
       <p className="muted small">Suas campanhas moram só neste navegador. Nada vai para a internet, então a cópia de segurança é com você.</p>
-      <FolderPanel />
+      {folder ? <FolderPanel /> : <OtherDevice />}
       <section className="hs-row">
         <h3>Guardar e trazer arquivos</h3>
         <p className="muted small"><strong>Backup de tudo</strong> baixa um arquivo com todas as campanhas. <strong>Importar</strong> lê esse arquivo, ou o de uma campanha só, e cria campanhas novas: nada do que você já tem é trocado.</p>
@@ -95,8 +114,10 @@ function Data() {
           <ImportBtn>Importar arquivo</ImportBtn>
         </div>
       </section>
+      {folder && <OtherDevice />}
       <Choice title="Ao excluir uma campanha" options={DELETES} value={choice} set={setDeleteChoice} />
       <Storage />
+      {!folder && <FolderPanel />}
     </>
   );
 }

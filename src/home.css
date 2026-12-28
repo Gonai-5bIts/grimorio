@@ -105,6 +105,7 @@
 .hs-bar { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
 .hs-bar i { display: block; height: 100%; background: var(--accent); transform-origin: left; animation: hs-fill .7s var(--ease); }
 @keyframes hs-fill { from { scale: 0 1; } }
+.hs-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; color: var(--text-2); }
 .hs-dl { margin: 0; font-size: .9rem; }
 .hs-dl dt { font-weight: 600; margin-top: 10px; } .hs-dl dt:first-child { margin-top: 0; }
 .hs-dl dd { margin: 2px 0 0; color: var(--text-2); }

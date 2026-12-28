@@ -8,6 +8,8 @@ import { KINDS } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { save, saved } from '../lib/save';
 import { hasKeyboard } from '../lib/device';
+import { useDraft } from '../lib/draft';
+import { removeWithUndo } from '../lib/removal';
 import { createSession, uid, updateSession, type Patch } from '../db/repo';
 import { go, useRoute } from '../lib/router';
 import { Markdown } from '../lib/markdown';
@@ -49,8 +51,9 @@ function Table({ s }: { s: Session }) {
   const partyMap = maps?.find((m) => m.id === d.campaign.party?.mapId);
   // sem grupo no mapa: com um mapa só, já abre pedindo o lugar; com vários, deixa escolher
   const toParty = () => { const m = partyMap ?? (maps?.length === 1 ? maps[0] : null); if (m) go(d.campaign.id, 'mapas', m.id, { grupo: '1' }); else go(d.campaign.id, 'mapas'); };
-  const [log, setLog] = useState('');
-  const [newItem, setNewItem] = useState('');
+  const [log, setLog] = useDraft(s.id, 'registro');
+  const [newItem, setNewItem] = useDraft(s.id, 'roteiro');
+  const [kept] = useState(!!log.trim()); // já havia texto esperando ao abrir a tela
   const [q, setQ] = useState('');
   const [secrets, setSecrets] = useState(false);
   const scene = s.linkedIds.map((id) => d.byId.get(id)).filter((e): e is NonNullable<typeof e> => !!e);
@@ -128,6 +131,7 @@ function Table({ s }: { s: Session }) {
               <input className="input grow" value={log} onChange={(e) => setLog(e.target.value)} placeholder="O que acabou de acontecer?" aria-label="Registrar acontecimento" autoFocus={hasKeyboard()} />
               <Btn type="submit" size="sm" variant="primary" icon={<Send size={14} />} disabled={!log.trim()} aria-label="Registrar" />
             </form>
+            {kept && log.trim() && <p className="muted small">Você escreveu isto e ainda não registrou. O texto fica guardado neste aparelho até enviar.</p>}
             {logLines.length === 0
               ? <p className="muted small">Escreva e aperte <kbd>Enter</kbd>. Cada linha vai para as anotações da sessão, com a hora.</p>
               : <ul className="live-log">{[...logLines].reverse().map((l, i) => <li key={logLines.length - i}><Markdown text={l.replace(/^- /, '')} resolve={resolve} open={(e) => openEntity(e.id, true)} /></li>)}</ul>}
@@ -156,7 +160,7 @@ function Table({ s }: { s: Session }) {
                   </button>
                   {e.summary && <p className="small">{e.summary}</p>}
                   {e.secret.trim() && <Veil text={e.secret} label="Só o mestre sabe" openAll={secrets} />}
-                  <button type="button" className="scene-remove" aria-label={`Tirar "${e.name}" de cena`} title="Tirar de cena" onClick={() => toggleScene(e.id)}><X size={13} /></button>
+                  <button type="button" className="scene-remove" aria-label={`Tirar "${e.name}" de cena`} title="Tirar de cena" onClick={() => void removeWithUndo(s.campaignId, `"${e.name}" saiu de cena.`, () => updateSession(s.id, (c) => ({ linkedIds: c.linkedIds.filter((x) => x !== e.id) })))}><X size={13} /></button>
                 </li>
               ))}
             </ul>

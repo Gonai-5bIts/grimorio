@@ -4,7 +4,8 @@ import { pickSession, useCampaign, useResolve, type Connection } from '../lib/ca
 import { KINDS } from '../lib/kinds';
 import { secretsOf } from '../lib/links';
 import { Markdown } from '../lib/markdown';
-import { go, useRoute } from '../lib/router';
+import { openSession } from '../lib/open-session';
+import { useRoute } from '../lib/router';
 import { useUI } from '../lib/store';
 import { OnMaps } from './OnMaps';
 import { setSecret, Veil } from './Secrets';
@@ -109,7 +110,7 @@ export function SheetReader({ e, conns }: { e: Entity; conns: Connection[] }) {
         <section className="block">
           <h4><CalendarDays size={14} /> Sessões</h4>
           <ul className="link-list">{sessions.map((s) => (
-            <li key={s.id}><button type="button" className="link-row" onClick={() => go(e.campaignId, 'sessoes', s.id)}><span className="session-num">{s.number}</span><span className="grow">{s.title}</span></button></li>
+            <li key={s.id}><button type="button" className="link-row" onClick={() => openSession(e.campaignId, s.id)}><span className="session-num">{s.number}</span><span className="grow">{s.title}</span></button></li>
           ))}</ul>
         </section>
       )}
