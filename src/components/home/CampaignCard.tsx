@@ -49,7 +49,7 @@ export function CampaignCard({ g, i }: { g: Glance; i: number }) {
           </span>
         </a>
         <div className="ccard-tools">
-          <Btn size="sm" variant="ghost" icon={<ImageIcon size={15} />} aria-label={`Mudar a capa de ${c.name}`} title="Mudar a capa: sua imagem, um mapa ou a constelação" onClick={() => setChoosing(true)} />
+          <Btn size="sm" variant="ghost" icon={<ImageIcon size={15} />} aria-label={`Mudar a capa de ${c.name}`} title="Mudar a capa: sua imagem ou GIF, um mapa ou a constelação" onClick={() => setChoosing(true)} />
           <a className="btn btn-ghost btn-sm btn-icon" href={href(c.id, 'config')} aria-label={`Configurações de ${c.name}`} onClick={(e) => { if (plainClick(e)) { e.preventDefault(); openCampaign(e.currentTarget, c.id, 'config'); } }} title="Configurações desta campanha: nome, sistema, tipos de ligação e backups"><Settings size={15} /></a>
           <ProgressBtn size="sm" variant="ghost" icon={<Download size={15} />} title="Exportar: baixa um arquivo com a campanha inteira, para guardar ou mandar a alguém" aria-label={`Exportar ${c.name}`}
             run={() => downloadCampaign(c.id, `${slug(c.name)}.json`)} />

@@ -22,8 +22,8 @@ const THEMES: { v: ThemePref; label: string; about: string }[] = [
   { v: 'system', label: 'Do sistema', about: 'Acompanha o tema do computador, inclusive se ele trocar sozinho à noite.' },
 ];
 const MOTIONS: { v: Motion; label: string; about: string }[] = [
-  { v: 'full', label: 'Completas', about: 'Constelação viva, luz de vela, cartões que inclinam e a campanha que se abre.' },
-  { v: 'calm', label: 'Discretas', about: 'Nada se mexe sozinho. Os botões continuam respondendo ao clique.' },
+  { v: 'full', label: 'Completas', about: 'Constelação viva, luz de vela, GIF nas capas, cartões que inclinam e a campanha que se abre.' },
+  { v: 'calm', label: 'Discretas', about: 'Nada se mexe sozinho, nem GIF de capa. Os botões continuam respondendo ao clique.' },
   { v: 'off', label: 'Desligadas', about: 'Tudo parado. Bom para computador lento ou para quem enjoa com movimento.' },
 ];
 

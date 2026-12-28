@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/db';
+import { isAnimated, MAX_ANIMATED, MAX_ANIMATED_SIDE } from './animated';
 import type { Campaign, CampaignCover, CampaignMap, Entity, Id, Relationship, Session } from '../db/types';
 import { KINDS } from './kinds';
 import { buildSky, type Sky } from './stars';
+import { useLook } from './theme';
 
 /** O que a tela inicial precisa saber de cada campanha, sem abrir nenhuma. */
 export interface Glance {
@@ -84,13 +86,18 @@ export function lastOpened(glances: Glance[]): Glance | undefined {
 const COVER_W = 640;
 const thumbs = new Map<string, Promise<string>>();
 
-/** Miniatura da capa. O original pode ter vários MB: guardar 50 deles abertos travaria a tela inicial. */
-async function makeThumb(from: CoverSource['from'], id: Id): Promise<string> {
+/** Miniatura da capa. O original pode ter vários MB: guardar 50 deles abertos travaria a tela inicial. `play`: capa animada fica como é. */
+async function makeThumb(from: CoverSource['from'], id: Id, play: boolean): Promise<string> {
   const data = (await (from === 'map' ? db.mapImages : db.images).get(id))?.data;
-  if (!data) return '';
+  return data ? shrinkCover(data, play && from === 'image') : '';
+}
+/** Sem `play`, devolve um quadro parado. */
+export async function shrinkCover(data: string, play: boolean): Promise<string> {
   const img = new Image();
   img.src = data;
   await img.decode();
+  // o limite vale aqui também: a capa pode ter vindo de um arquivo importado
+  if (play && isAnimated(data) && data.length <= MAX_ANIMATED * 1.4 && Math.max(img.naturalWidth, img.naturalHeight) <= MAX_ANIMATED_SIDE) return data;
   const k = Math.min(1, COVER_W / img.naturalWidth, 4000 / img.naturalHeight);
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(img.naturalWidth * k));
@@ -99,12 +106,12 @@ async function makeThumb(from: CoverSource['from'], id: Id): Promise<string> {
   return c.toDataURL('image/webp', 0.8);
 }
 let queue: Promise<unknown> = Promise.resolve(); // uma de cada vez: abrir várias imagens grandes juntas estoura a memória
-const thumb = (from: CoverSource['from'], id: Id, at: number) => {
-  const key = `${id}:${at}`;
+const thumb = (from: CoverSource['from'], id: Id, at: number, play: boolean) => {
+  const key = `${id}:${at}:${play}`;
   let t = thumbs.get(key);
   if (!t) {
     for (const k of thumbs.keys()) if (k.startsWith(`${id}:`)) thumbs.delete(k);
-    t = queue.then(() => makeThumb(from, id)).catch(() => ''); // imagem estragada: fica o desenho da campanha
+    t = queue.then(() => makeThumb(from, id, play)).catch(() => ''); // imagem estragada: fica o desenho da campanha
     queue = t; thumbs.set(key, t);
   }
   return t;
@@ -113,13 +120,14 @@ const thumb = (from: CoverSource['from'], id: Id, at: number) => {
 /** '' enquanto carrega ou se não há mapa com imagem. Só trabalha quando o cartão está na tela. */
 export function useCover(cover: CoverSource | undefined, visible: boolean): string {
   const [src, setSrc] = useState('');
+  const play = useLook((s) => s.motion === 'full');
   const id = cover?.id; const from = cover?.from ?? 'map'; const at = cover?.at ?? 0;
   useEffect(() => {
     if (!id) { setSrc(''); return; }
     if (!visible) return;
     let on = true;
-    void thumb(from, id, at).then((s) => { if (on) setSrc(s); });
+    void thumb(from, id, at, play).then((s) => { if (on) setSrc(s); });
     return () => { on = false; };
-  }, [from, id, at, visible]);
+  }, [from, id, at, visible, play]);
   return src;
 }
