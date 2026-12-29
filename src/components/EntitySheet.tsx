@@ -63,7 +63,7 @@ export function Drawer() {
     if (!open) return;
     const onKey = (ev: KeyboardEvent) => {
       const ui = useUI.getState();
-      if (ev.key === 'Tab' && !ev.defaultPrevented && !ui.confirmReq && !ui.importReport && ref.current) trapTab(ev, ref.current);
+      if (ev.key === 'Tab' && !ev.defaultPrevented && !ui.confirmReq && !ui.importReport && !ui.importAsk && ref.current) trapTab(ev, ref.current);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

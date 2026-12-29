@@ -14,7 +14,7 @@ export function OtherDevice() {
       <p className="muted small">A campanha feita no computador não aparece sozinha no celular, nem o contrário: ela viaja num arquivo. Para levar:</p>
       <ol className="hs-steps small">
         <li>{send ? <>Toque em <strong>Enviar</strong> no cartão da campanha (o aviãozinho) e mande para você mesmo: WhatsApp, e-mail ou Drive.</>
-          : <>Use <strong>Exportar</strong> no cartão da campanha (a seta para baixo) e mande o arquivo para você mesmo: WhatsApp, e-mail ou Drive. No celular, o botão se chama <strong>Enviar</strong>.</>}</li>
+          : <>Use <strong>Exportar</strong> no cartão da campanha (a seta para baixo) e mande o arquivo para você mesmo: WhatsApp, e-mail ou Drive.{!isTouch() && <> No celular, o botão costuma se chamar <strong>Enviar</strong>.</>}</>}</li>
         <li>No outro aparelho, baixe esse arquivo.</li>
         <li>Lá, abra o Grimório, toque em <strong>Importar</strong> e escolha o arquivo.</li>
       </ol>
@@ -37,7 +37,7 @@ export function InstallCard() {
           <p className="muted small">Abre em tela cheia, funciona sem internet e escapa da limpeza de 7 dias do navegador. Mas o app instalado <strong>começa vazio</strong>, então a ordem importa:</p>
           <ol className="hs-steps small">
             <li>Aqui, no navegador, {canSend() ? <>toque em <strong>Enviar</strong> no cartão de cada campanha sua e guarde em Arquivos.</> : <>use <strong>Exportar</strong> em cada campanha sua.</>}</li>
-            <li>Toque em Compartilhar <SquareArrowUp size={14} aria-hidden className="inline-icon" /> e em <strong>Adicionar à Tela de Início</strong>.</li>
+            <li>Toque em Compartilhar <SquareArrowUp size={14} aria-hidden className="inline-icon" /> (se não aparecer, está no menu de três pontos) e em <strong>Adicionar à Tela de Início</strong>.</li>
             <li>Abra o Grimório pelo ícone novo e use <strong>Importar</strong>.</li>
           </ol>
           <p className="muted small">O que está no navegador continua lá, separado do app.</p>
@@ -46,7 +46,7 @@ export function InstallCard() {
         <>
           <p className="muted small">Abre em tela cheia, com ícone próprio, e funciona sem internet. As campanhas deste navegador continuam aparecendo no app.</p>
           {invite ? <div className="row"><Btn icon={<MonitorSmartphone size={16} />} onClick={() => void installApp().then((ok) => { if (ok) toast('Instalando. O ícone aparece junto dos seus apps.'); }).catch(() => toast('O navegador não abriu a instalação. Tente pelo menu dele.', 'info'))}>Instalar</Btn></div>
-            : <p className="muted small">Abra o menu do navegador (os três pontos) e toque em <strong>Instalar app</strong> ou <strong>Adicionar à tela inicial</strong>.</p>}
+            : <p className="muted small">Abra o menu do navegador (os três pontos) e toque em <strong>Instalar app</strong> ou <strong>Adicionar à tela inicial</strong>. Se já instalou, abra pelo ícone.</p>}
         </>
       )}
     </section>

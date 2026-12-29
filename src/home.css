@@ -171,7 +171,7 @@
   .home-search { order: 5; width: 100%; } .home-search .global-search { width: 100%; }
 }
 
-@media (max-width: 1099px) { body:has(.modal-scrim) .toasts { top: 10px; bottom: auto; } } /* embaixo, o aviso cobriria os botões da janela */
+@media (max-width: 1099px) { body:has(.modal-scrim) .toasts { top: 10px; bottom: auto !important; } } /* embaixo, o aviso cobriria os botões da janela */
 
 /* importar uma campanha que já existe aqui */
 .modal.imp { width: min(560px, 100%); max-height: calc(100dvh - 40px); outline: none; } .modal.imp h2 svg { color: var(--accent); flex: none; }

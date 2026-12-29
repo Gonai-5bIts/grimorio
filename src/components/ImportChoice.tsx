@@ -18,12 +18,22 @@ const VERDICT: Record<Relation, string> = {
 };
 const FIRST: Record<Relation, ImportChoice['how']> = { same: 'skip', layout: 'skip', newer: 'swap', older: 'skip', both: 'new' };
 
+/** O que o arquivo deixaria de fora sem o texto mostrar. */
+const losses = ({ loss, relation }: Twin): string[] => (relation === 'same' || relation === 'layout' ? [] : [
+  ...(loss.outside ? ['O arquivo foi mudado fora do Grimório, por uma IA, por exemplo.'] : []),
+  ...(loss.images ? [`Ele tem ${plural(loss.images, 'imagem', 'imagens')} a menos que a daqui.`] : []),
+  ...(loss.entities ? [`Ele tem ${plural(loss.entities, 'elemento', 'elementos')} a menos que a daqui.`] : []),
+  ...(loss.moved ? ['A posição dos cartões no mapa mental também passa a ser a do arquivo.'] : []),
+]);
+/** Uma IA costuma devolver o arquivo sem as imagens: aí, trocar não é a sugestão. */
+const advise = (t: Twin): ImportChoice['how'] => (t.loss.outside && (t.loss.images || t.loss.entities) && FIRST[t.relation] === 'swap' ? 'new' : FIRST[t.relation]);
+
 /** Sugestão para cada campanha do arquivo. Uma daqui só pode ser trocada uma vez. */
 export function suggest(items: ImportItem[]): ImportChoice[] {
   const taken = new Set<Id>();
   return items.map(({ twins }) => {
     const t = twins[0]; if (!t) return { how: 'new' };
-    const how = FIRST[t.relation];
+    const how = advise(t);
     if (how !== 'swap') return { how } as ImportChoice;
     if (taken.has(t.id)) return { how: 'new' };
     taken.add(t.id); return { how, id: t.id };
@@ -37,7 +47,10 @@ function Item({ item, choice, set, taken }: { item: ImportItem; choice: ImportCh
   const [target, setTarget] = useState<Id>(choice.how === 'swap' ? choice.id : twins[0].id);
   const t = twins.find((x) => x.id === target) ?? twins[0];
   const busy = taken.has(t.id) && !(choice.how === 'swap' && choice.id === t.id);
-  const pick = (x: Twin) => { setTarget(x.id); if (choice.how === 'swap') set(taken.has(x.id) ? { how: 'new' } : { how: 'swap', id: x.id }); };
+  const pick = (x: Twin) => { // a comparação é outra: a sugestão também
+    setTarget(x.id); const how = advise(x);
+    set(how !== 'swap' ? { how } : taken.has(x.id) && !(choice.how === 'swap' && choice.id === x.id) ? { how: 'new' } : { how, id: x.id });
+  };
   const group = useId();
   const opt = (how: ImportChoice['how'], icon: React.ReactNode, label: string, about: string, off = false) => (
     <label className={`imp-opt ${choice.how === how ? 'on' : ''}`}>
@@ -58,7 +71,7 @@ function Item({ item, choice, set, taken }: { item: ImportItem; choice: ImportCh
         <dt>Editada aqui</dt><dd>{t.name !== data.campaign.name && <>"{t.name}", </>}{when(t.updatedAt)}, {plural(t.entities, 'elemento', 'elementos')} e {plural(t.sessions, 'sessão', 'sessões')}</dd>
         <dt>No arquivo</dt><dd>{when(data.campaign.updatedAt)}, {plural(data.entities.length, 'elemento', 'elementos')} e {plural(data.sessions.length, 'sessão', 'sessões')}</dd>
       </dl>
-      <p className={`imp-verdict is-${t.relation}`}>{VERDICT[t.relation]}</p>
+      <p className={`imp-verdict is-${t.relation}`} role="status">{[advise(t) === 'swap' || t.relation !== 'newer' ? VERDICT[t.relation] : 'O arquivo partiu da que está aqui, mas falta coisa nele.', ...losses(t)].join(' ')}</p>
       <div className="imp-opts" role="radiogroup" aria-label={`O que fazer com ${data.campaign.name}`}>
         {opt('swap', <FolderInput size={17} />, 'Usar a do arquivo', busy ? 'Outra campanha deste arquivo já vai trocar esta.' : 'Troca a daqui. Antes, guarda um backup dela em Configurações da campanha.', busy)}
         {opt('new', <CopyPlus size={17} />, 'Ficar com as duas', 'A do arquivo entra como outra campanha, ao lado da sua.')}

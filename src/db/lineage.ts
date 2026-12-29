@@ -7,7 +7,7 @@ import type { Campaign, CampaignExport, Entity, Id } from './types';
 //   versions  impressões digitais do conteúdo em cada envio e chegada; dizem qual cópia veio de qual
 // A impressão ignora ids e datas: a mesma campanha tem a mesma impressão no computador e no celular.
 
-const MAX_VERSIONS = 200;
+const MAX_VERSIONS = 2000; // a cópia em pasta anota uma a cada 5 min de edição; são uns 12 caracteres cada
 export const isUid = (v: unknown): v is Id => typeof v === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
 export const cleanVersions = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && /^[a-z0-9]{1,16}$/.test(x)).slice(-MAX_VERSIONS) : []);
 export const addVersion = (list: string[] | undefined, v: string) => [...(list ?? []).filter((x) => x !== v), v].slice(-MAX_VERSIONS);
@@ -71,9 +71,11 @@ export const layoutOf = (d: CampaignExport) => new Map(d.entities.flatMap((e) =>
  *  newer     o arquivo continua a daqui   older   a daqui continua o arquivo
  *  both      cada uma tem mudanças que a outra não tem (ou não dá para saber) */
 export type Relation = 'same' | 'layout' | 'newer' | 'older' | 'both';
+/** Algum cartão que existe nas duas está em lugar diferente? */
+export const moved = (a: Map<string, string>, b: Map<string, string>) => [...a].some(([k, at]) => b.has(k) && b.get(k) !== at);
 export interface Print { core: string; layout: Map<string, string>; versions: string[] }
 export function compare(file: Print, here: Print): Relation {
-  if (file.core === here.core) return [...file.layout].some(([k, at]) => here.layout.has(k) && here.layout.get(k) !== at) ? 'layout' : 'same';
+  if (file.core === here.core) return moved(file.layout, here.layout) ? 'layout' : 'same';
   const ahead = file.versions.includes(here.core); const behind = here.versions.includes(file.core);
   return ahead === behind ? 'both' : ahead ? 'newer' : 'older';
 }

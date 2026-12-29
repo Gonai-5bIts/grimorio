@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { AlertTriangle, ClipboardCopy, Upload, Wrench } from 'lucide-react';
-import { commitImport, readImport, swapBack, type ImportReport } from '../db/io';
+import { commitImport, readImport, swapBack, type ImportReport, type Swapped } from '../db/io';
 import type { ImportNote } from '../db/repair';
 import { useBackLayer } from '../lib/layers';
 import { go } from '../lib/router';
@@ -13,11 +13,23 @@ import { Btn } from './ui';
 
 const totals = (r: ImportReport) => `${plural(r.entities, 'elemento', 'elementos')}, ${plural(r.relationships, 'ligação', 'ligações')} e ${plural(r.sessions, 'sessão', 'sessões')}`;
 
+/** Volta à versão de antes da troca. As sessões e os mapas ganham ids novos: a tela aberta volta ao começo da campanha. */
+function goBack(s: Swapped) {
+  const { toast, closeDrawer } = useUI.getState();
+  void swapBack(s).then(() => {
+    closeDrawer(); if (location.hash.includes(s.id)) go(s.id, 'visao');
+    toast('Pronto: a campanha voltou a ser a de antes.');
+  }, (err) => toast(errorMessage(err, 'Não deu para voltar.'), 'error'));
+}
+
 /** Escolhe o arquivo, importa e abre a campanha. Se algo foi ajustado ou ficou de fora, mostra o relatório. */
 export function ImportBtn({ children }: { children: ReactNode }) {
   const file = useRef<HTMLInputElement>(null);
   const { toast, setImportReport, askImport, closeDrawer } = useUI();
+  const importing = useUI((s) => s.importing);
   const run = async (f: File) => {
+    if (useUI.getState().importing) return;
+    useUI.setState({ importing: true });
     try {
       const read = await readImport(await f.text());
       if (read.items.every((x) => x.twins[0]?.relation === 'same')) {
@@ -29,19 +41,19 @@ export function ImportBtn({ children }: { children: ReactNode }) {
       const { ids, swapped, report } = await commitImport(read, choices);
       if (!ids.length) return;
       if (swapped.length) closeDrawer(); // as fichas abertas eram da versão antiga
-      if (report.notes.length) setImportReport(report);
-      if (swapped.length === 1 && ids.length === 1) {
-        const { id, backupId } = swapped[0];
+      const undo = swapped.length === 1 && ids.length === 1 ? () => goBack(swapped[0]) : undefined;
+      if (report.notes.length) setImportReport({ ...report, undo }); // com o relatório aberto, a volta fica nele
+      else if (undo) {
         toast('Trocada pela do arquivo. A de antes está nos backups dela.', 'ok', {
-          label: 'Voltar à de antes', run: () => void swapBack(id, backupId).then(() => { closeDrawer(); toast('Pronto: a campanha voltou a ser a de antes.'); }, (err) => toast(errorMessage(err, 'Não deu para voltar.'), 'error')),
+          label: 'Voltar à de antes', run: undo,
         });
-      } else if (!report.notes.length) toast(`${ids.length > 1 ? `${ids.length} campanhas importadas` : 'Campanha importada'}: ${totals(report)}.${report.redrawn ? ' O mapa mental foi montado a partir das ligações.' : ''}`);
+      } else toast(`${ids.length > 1 ? `${ids.length} campanhas importadas` : 'Campanha importada'}: ${totals(report)}.${report.redrawn ? ' O mapa mental foi montado a partir das ligações.' : ''}`);
       if (ids.length === 1) go(ids[0], 'visao');
-    } catch (err) { toast(errorMessage(err, 'Falha ao importar.'), 'error'); }
+    } catch (err) { toast(errorMessage(err, 'Falha ao importar.'), 'error'); } finally { useUI.setState({ importing: false }); }
   };
   return (
     <>
-      <Btn icon={<Upload size={16} />} onClick={() => file.current?.click()}>{children}</Btn>
+      <Btn icon={<Upload size={16} />} aria-busy={importing} onClick={() => { if (!importing) file.current?.click(); }}>{importing ? 'Lendo o arquivo…' : children}</Btn>
       <input ref={file} type="file" accept=".json,.txt,application/json,text/plain" hidden aria-label="Arquivo da campanha"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void run(f); }} />
     </>
@@ -105,6 +117,7 @@ export function ImportReportDialog() {
         <p className="small">Foi uma IA que fez o arquivo? Copie este relatório e cole na conversa com ela.</p>
         <div className="modal-actions">
           <ProgressBtn icon={<ClipboardCopy size={16} />} doneLabel="Copiado" run={() => navigator.clipboard.writeText(reportText(r))}>Copiar relatório</ProgressBtn>
+          {r.undo && <Btn onClick={() => { close(null); r.undo!(); }}>Voltar à de antes</Btn>}
           <Btn variant="primary" onClick={() => close(null)}>{r.campaigns === 1 ? 'Ver a campanha' : 'Fechar'}</Btn>
         </div>
       </div>

@@ -56,7 +56,7 @@ export function FolderPanel({ campaignId }: { campaignId?: Id }) {
     return (
       <section className="panel">
         <h2><FolderSync size={18} /> Cópia automática em arquivo</h2>
-        <p className="muted small">Este navegador não deixa o site gravar numa pasta sozinho. No computador, o Chrome e o Edge costumam deixar. Aqui, o Grimório avisa quando for hora de exportar, e um toque baixa o arquivo.</p>
+        <p className="muted small">Este navegador não deixa o site gravar numa pasta sozinho. No computador, o Chrome e o Edge costumam deixar. Aqui, o Grimório avisa quando for hora de guardar uma cópia, e o botão do aviso faz isso.</p>
       </section>
     );
   }

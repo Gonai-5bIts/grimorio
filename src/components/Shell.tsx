@@ -10,6 +10,7 @@ import { useCampaign } from '../lib/campaign';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
 import { href, go, swap, useRoute } from '../lib/router';
 import { iosBrowser, isNarrow } from '../lib/device';
+import { sampleId } from '../lib/sample-campaign';
 import { canSend } from '../lib/send';
 import { useBackLayer, useScrollMemory } from '../lib/layers';
 import { useUI } from '../lib/store';
@@ -148,7 +149,7 @@ function Topbar() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         const ui = useUI.getState();
-        if (ui.confirmReq || ui.importReport) return;
+        if (ui.confirmReq || ui.importReport || ui.importAsk) return;
         ui.closeDrawer(); // a busca fica atrás do véu da ficha
         setTimeout(() => { input.current?.focus(); input.current?.select(); }, 0);
       }
@@ -196,6 +197,7 @@ function UndoRedo() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || typing(e.target)) return; // nos campos, vale o desfazer do próprio texto
+      const ui = useUI.getState(); if (ui.confirmReq || ui.importReport || ui.importAsk) return;
       const k = e.key.toLowerCase();
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); run('undo'); }
       else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); run('redo'); }
@@ -231,6 +233,7 @@ function ExportReminder({ busy }: { busy: boolean }) {
   // se o navegador não garantiu guardar os dados, o lembrete vem antes
   const fragile = localStorage.getItem('grimorio:persistente') === '0';
   const limit = iosBrowser() ? (exported ? 3 * DAY : DAY / 24) : (exported ? 7 : 3) * (fragile ? 0.5 : 1) * DAY;
+  if (iosBrowser() && !exported && campaign.id === sampleId()) return null; // o exemplo pode ser criado de novo
   const due = Date.now() - base > limit && lastChange > exported && lastChange > campaign.createdAt && entities.length > 0 && Date.now() > snooze;
   if (!due) return null;
   const days = Math.floor((Date.now() - base) / DAY);

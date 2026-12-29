@@ -1,4 +1,4 @@
-import { dropDrafts } from '../lib/draft';
+import { dropDrafts, dropStash } from '../lib/draft';
 import { withoutHistory } from '../lib/history';
 import { db } from './db';
 import type {
@@ -58,7 +58,7 @@ async function deleteCampaignRaw(id: Id) {
     await db.backups.where('campaignId').equals(id).delete();
     await db.campaigns.delete(id);
   });
-  sessions.forEach(dropDrafts);
+  sessions.forEach(dropDrafts); dropStash(id);
 }
 
 // ---------- Entidades ----------

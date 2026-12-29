@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
-import { beforeAll, describe, expect, it } from 'vitest';
+import Dexie from 'dexie';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { installHistory, undo, _flushHistory } from '../lib/history';
 import { db } from './db';
 import { commitImport, createBackup, exportCampaign, exportReadable, importFile, readImport, restoreBackup, swapBack, validateExport } from './io';
@@ -80,11 +81,11 @@ describe('trocar', () => {
     const ents = new Set((await db.entities.where('campaignId').equals(pc).toArray()).map((e) => e.id));
     expect((await db.images.where('campaignId').equals(pc).toArray()).every((i) => ents.has(i.id) || i.id === pc)).toBe(true);
     expect(await db.maps.where('campaignId').equals(pc).count()).toBe(1); expect(await db.sessions.where('campaignId').equals(pc).count()).toBe(1);
-    await swapBack(pc, swapped[0].backupId); expect(await print(pc)).toBe(before); expect(await names(pc)).toBe('Ana,Porto');
+    await swapBack(swapped[0]); expect(await print(pc)).toBe(before); expect(await names(pc)).toBe('Ana,Porto');
     const copy = await restoreBackup((await db.backups.where('campaignId').equals(pc).last())!.id); expect(await names(copy)).toContain('Ana');
   });
   it('desfazer depois da troca não traz pedaços da versão antiga', async () => {
-    const { pc, r } = await ready('Desfazer'); await createEntity(pc, 'character', { name: 'Só aqui' }); _flushHistory();
+    const { pc, r: { items } } = await ready('Desfazer'); await createEntity(pc, 'character', { name: 'Só aqui' }); _flushHistory(); const r = await readImport(JSON.stringify(items[0].data));
     await commitImport(r, [{ how: 'swap', id: pc }]); expect(await undo(pc)).toBeNull(); expect(await names(pc)).toBe('Ana,Bia,Porto');
   });
   it('falha no meio da gravação: a campanha fica como estava', async () => {
@@ -99,7 +100,7 @@ describe('trocar', () => {
   });
   it('mudou em outra aba entre o backup e a troca: não troca', async () => {
     const { pc, r } = await ready('Corrida'); const add = db.backups.add.bind(db.backups);
-    db.backups.add = (async (b: never) => { const k = await add(b); await createEntity(pc, 'note', { name: 'Da outra aba' }); return k; }) as never;
+    db.backups.add = (async (b: never) => { const k = await add(b); void Dexie.ignoreTransaction(() => createEntity(pc, 'note', { name: 'Da outra aba' })); return k; }) as never;
     await expect(commitImport(r, [{ how: 'swap', id: pc }])).rejects.toThrow('mudou'); db.backups.add = add as never; expect(await names(pc)).toContain('Da outra aba');
   });
   it('excluída antes de confirmar, não trazer, e duas do arquivo na mesma daqui', async () => {
@@ -116,6 +117,43 @@ describe('trocar', () => {
   });
   it('dois backups automáticos ao mesmo tempo gravam um só', async () => {
     const id = await start('Dobro'); await Promise.all([createBackup(id), createBackup(id), createBackup(id)]); expect(await db.backups.where('campaignId').equals(id).count()).toBe(1);
+  });
+  it('voltar numa campanha pesada nunca apaga o backup que está sendo usado, mesmo se a volta falhar', async () => {
+    const { pc, r } = await ready('Pesada'); await createEntity(pc, 'note', { name: 'SÓ DAQUI', image: `data:image/png;base64,${'A'.repeat(21 * 1024 * 1024)}` });
+    const r2 = await readImport(JSON.stringify(await exportCampaign((await db.campaigns.where('id').notEqual(pc).filter((c) => c.name === 'Pesada').first())!.id)));
+    await expect(commitImport(r, [{ how: 'swap', id: pc }])).rejects.toThrow('depois da comparação');
+    r2.items[0].data.entities[0].image = `data:image/png;base64,${'B'.repeat(21 * 1024 * 1024)}`;
+    const { swapped } = await commitImport(r2, [{ how: 'swap', id: pc }]); const put = db.sessions.bulkAdd; db.sessions.bulkAdd = (() => Promise.reject(new Error('caiu'))) as never;
+    await expect(swapBack(swapped[0])).rejects.toThrow('caiu'); db.sessions.bulkAdd = put;
+    await swapBack(swapped[0]); expect(await names(pc)).toContain('SÓ DAQUI');
+  }, 30000);
+  it('mostra o que a troca tiraria: cartões mudados de lugar, imagens que a IA não devolveu', async () => {
+    const pc = await start('Perdas'); const ana = (await db.entities.where('campaignId').equals(pc).toArray()).find((e) => e.name === 'Ana')!; await updateEntity(ana.id, { image: 'data:image/png;base64,AAAA', pos: { x: 1, y: 1 } });
+    const cel = await send(pc); await updateEntity(ana.id, { pos: { x: 900, y: 900 } }); await createEntity(cel, 'note', { name: 'N' });
+    const t = (await readImport(await file(cel))).items[0].twins.find((x) => x.id === pc)!; expect(t.relation).toBe('newer'); expect(t.loss).toEqual({ images: 0, entities: 0, moved: true, outside: false });
+    const f = JSON.parse(await file(pc)); f.entities.forEach((e: { image: string }) => { delete (e as Partial<{ image: string }>).image; }); f.entities[0].summary = 'IA';
+    const u = (await readImport(JSON.stringify(f))).items[0].twins.find((x) => x.id === pc)!; expect(u.loss).toMatchObject({ images: 1, outside: true });
+  });
+  it('mil cópias automáticas depois, ainda sabe qual veio de qual', async () => {
+    const pc = await start('Cópias'); const cel = await send(pc);
+    for (let i = 0; i < 260; i++) { await updateCampaign(pc, { description: String(i) }); await exportReadable(pc); }
+    expect(await rel(await file(pc), cel)).toBe('newer');
+  }, 30000);
+  it('o mesmo arquivo de fora, sem datas, lido duas vezes dá igual', async () => {
+    const pc = await start('Sem data'); const f = JSON.parse(await file(pc)); f.entities.push({ id: 'torre', kind: 'location', name: 'Torre' }, { id: 'zé', kind: 'character', name: 'Zé', fields: { locationId: 'torre' } });
+    await commitImport(await readImport(JSON.stringify(f)), [{ how: 'swap', id: pc }]); expect(await rel(JSON.stringify(f), pc)).toBe('same');
+  });
+  it('voltar devolve o que estava escrito no Modo mesa e a data da última cópia', async () => {
+    const box = new Map<string, string>(); const ls = new Proxy({ getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, v), removeItem: (k: string) => void box.delete(k) }, { ownKeys: () => [...box.keys()], getOwnPropertyDescriptor: (_, k) => (box.has(k as string) ? { enumerable: true, configurable: true, value: box.get(k as string) } : undefined) });
+    vi.stubGlobal('localStorage', ls);
+    try {
+      const { pc } = await ready('Rascunho'); const s1 = (await db.sessions.where('campaignId').equals(pc).first())!; await new Promise((x) => setTimeout(x, 3)); const s2 = await createSession(pc);
+      const r = await readImport(JSON.stringify({ ...(await exportCampaign(pc)), sessions: [s1], entities: [] })); box.clear();
+      box.set(`grimorio:rascunho:${s1.id}:registro`, 'um'); box.set(`grimorio:rascunho:${s2.id}:registro`, 'dois');
+      const { swapped } = await commitImport(r, [{ how: 'swap', id: pc }]); const n1 = (await db.sessions.where('campaignId').equals(pc).first())!; expect(box.get(`grimorio:rascunho:${n1.id}:registro`)).toBe('um'); expect(box.has(`grimorio:exportado:${pc}`)).toBe(true);
+      await swapBack(swapped[0]); const back = await db.sessions.where('campaignId').equals(pc).toArray(); expect(back.map((s) => box.get(`grimorio:rascunho:${s.id}:registro`)).sort()).toEqual(['dois', 'um']); expect(box.has(`grimorio:exportado:${pc}`)).toBe(false);
+      await commitImport(await readImport(JSON.stringify({ ...(await exportCampaign(pc)), sessions: [], entities: [] })), [{ how: 'swap', id: pc }]); await deleteCampaign(pc); expect([...box.keys()].filter((k) => k.includes('rascunho'))).toEqual([]);
+    } finally { vi.unstubAllGlobals(); }
   });
   it('versões adulteradas no arquivo são descartadas', () => {
     const base = { format: 'grimorio-campanha', version: 1, entities: [], relationships: [], sessions: [], campaign: { name: 'x', origin: '<img>', versions: [1, null, '<b>', 'abc', 'x'.repeat(999)] } };

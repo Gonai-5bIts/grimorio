@@ -6,8 +6,8 @@ import {
 } from './types';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
 import { dropHistory, withoutHistory } from '../lib/history';
-import { dropDrafts, moveDrafts } from '../lib/draft';
-import { addVersion, cleanVersions, compare, coreOf, isUid, layoutOf, sameCampaign, type Print, type Relation } from './lineage';
+import { restoreDrafts, stashDrafts } from '../lib/draft';
+import { addVersion, cleanVersions, compare, coreOf, isUid, layoutOf, moved, sameCampaign, type Print, type Relation } from './lineage';
 import { secretsOf } from '../lib/links';
 import { errorMessage, isQuotaError, settled } from '../lib/save';
 import { localDay } from '../lib/format';
@@ -170,7 +170,8 @@ export function validateExport(input: unknown): CampaignExport {
   for (const k of ['entities', 'relationships', 'sessions'] as const) {
     if (!Array.isArray(v[k])) throw new Error(`Lista "${k}" ausente ou inválida.`);
   }
-  const now = Date.now();
+  // o que veio sem data ganha a do arquivo, e não a de agora: o mesmo arquivo lido duas vezes tem de dar igual
+  const now = num(v.exportedAt, num(v.campaign.createdAt, Date.now()));
   const ids = new Set<string>();
   const entities = v.entities.map((e: unknown) => {
     if (!isObj(e) || typeof e.id !== 'string' || !e.id || !KIND_ORDER.includes(e.kind)) throw new Error('Elemento inválido no arquivo.');
@@ -341,10 +342,7 @@ async function importCampaignRaw(data: CampaignExport, nameSuffix: string, into?
   });
   if (into) {
     dropHistory(campaignId);
-    for (const s of old) {
-      const next = sessions.find((x) => x.createdAt === s.createdAt && x.number === s.number);
-      if (next) moveDrafts(s.id, next.id); else dropDrafts(s.id);
-    }
+    stashDrafts(campaignId, old); restoreDrafts(campaignId, sessions);
   }
   return campaignId;
 }
@@ -356,7 +354,10 @@ const MAX_IMPORT_CHARS = 500 * 1024 * 1024;
 export interface ImportReport { campaigns: number; entities: number; relationships: number; sessions: number; redrawn: number; notes: ImportNote[] }
 
 /** Uma campanha daqui que é a mesma do arquivo. */
-export interface Twin { id: Id; name: string; updatedAt: number; entities: number; sessions: number; relation: Relation }
+export interface Twin { id: Id; name: string; updatedAt: number; entities: number; sessions: number; relation: Relation; sig: string; loss: Loss }
+/** O que a troca tiraria daqui sem que o texto mostre: `outside` diz que o arquivo foi mudado fora do Grimório. */
+export interface Loss { images: number; entities: number; moved: boolean; outside: boolean }
+const imagesOf = (d: CampaignExport) => d.entities.filter((e) => e.image).length + (d.maps ?? []).filter((m) => m.image).length + (d.campaign.coverImage ? 1 : 0);
 export interface ImportItem { data: CampaignExport; redrawn: boolean; twins: Twin[] }
 export interface ReadImport { items: ImportItem[]; notes: ImportNote[] }
 /** O que fazer com cada campanha do arquivo: criar outra, trocar uma daqui, ou não trazer. */
@@ -370,8 +371,13 @@ async function twinsOf(data: CampaignExport): Promise<Twin[]> {
   await settled(); // o que ainda estava sendo digitado conta na comparação
   const file = printOf(data); const out: Twin[] = [];
   for (const c of found) {
-    const here = validateExport(await exportCampaign(c.id));
-    out.push({ id: c.id, name: c.name, updatedAt: c.updatedAt, entities: here.entities.length, sessions: here.sessions.length, relation: compare(file, printOf(here)) });
+    const sig = await signature(c.id); // antes de ler: se ela mudar com a janela aberta, a troca percebe
+    const here = validateExport(await exportCampaign(c.id)); const print = printOf(here);
+    const loss = {
+      images: Math.max(0, imagesOf(here) - imagesOf(data)), entities: Math.max(0, here.entities.length - data.entities.length),
+      moved: moved(file.layout, print.layout), outside: file.versions.length > 0 && !file.versions.includes(file.core),
+    };
+    out.push({ id: c.id, name: c.name, updatedAt: c.updatedAt, entities: here.entities.length, sessions: here.sessions.length, relation: compare(file, print), sig, loss });
   }
   return out.sort((a, b) => ORDER.indexOf(a.relation) - ORDER.indexOf(b.relation) || b.updatedAt - a.updatedAt);
 }
@@ -402,13 +408,13 @@ export async function readImport(text: string): Promise<ReadImport> {
 
 /** Grava o que foi lido. Trocar guarda antes um backup da campanha daqui; se algo falhar, ela fica como estava. */
 export async function commitImport({ items, notes }: ReadImport, choices: ImportChoice[] = []) {
-  const ids: Id[] = []; const swapped: { id: Id; backupId: Id }[] = []; const ready: ImportItem[] = [];
+  const ids: Id[] = []; const swapped: Swapped[] = []; const ready: ImportItem[] = [];
   for (const [i, r] of items.entries()) {
     const c = choices[i] ?? { how: 'new' };
     if (c.how === 'skip') continue;
     try {
       // duas do arquivo trocando a mesma daqui: a segunda apagaria a primeira, então entra como nova
-      if (c.how === 'swap' && !swapped.some((s) => s.id === c.id)) { swapped.push(await swapCampaign(c.id, r.data)); ids.push(c.id); }
+      if (c.how === 'swap' && !swapped.some((s) => s.id === c.id)) { swapped.push(await swapCampaign(c.id, r.data, { sig: r.twins.find((t) => t.id === c.id)?.sig })); ids.push(c.id); }
       else ids.push(await withoutHistory(() => importCampaignRaw(r.data, '')));
       ready.push(r);
     } catch (err) {
@@ -416,7 +422,7 @@ export async function commitImport({ items, notes }: ReadImport, choices: Import
       throw new Error(`Só ${ids.length} de ${items.length} campanhas entraram. Parou em "${r.data.campaign.name}": ${errorMessage(err, 'falha ao gravar.')}`);
     }
   }
-  try { markExported(ids); } catch { /* sem onde anotar */ } // ela acabou de sair de um arquivo: o lembrete de cópia conta a partir de agora
+  markExported(ids); // ela acabou de sair de um arquivo: o lembrete de cópia conta a partir de agora
   const sum = (f: (d: CampaignExport) => number) => ready.reduce((s, r) => s + f(r.data), 0);
   const redrawn = ready.filter((r) => r.redrawn).length;
   return { ids, swapped, redrawn, report: { campaigns: ids.length, entities: sum((d) => d.entities.length), relationships: sum((d) => d.relationships.length), sessions: sum((d) => d.sessions.length), redrawn, notes } as ImportReport };
@@ -426,19 +432,23 @@ export async function commitImport({ items, notes }: ReadImport, choices: Import
 export const importFile = async (text: string) => commitImport(await readImport(text));
 
 /** Troca o conteúdo de uma campanha pelo do arquivo. O endereço, os backups e a cópia em pasta dela continuam valendo. */
-async function swapCampaign(id: Id, data: CampaignExport): Promise<{ id: Id; backupId: Id }> {
+export interface Swapped { id: Id; backupId: Id; exported: number }
+async function swapCampaign(id: Id, data: CampaignExport, { sig: seen, keep }: { sig?: string; keep?: Id } = {}): Promise<Swapped> {
   await settled(); // o que ainda estava sendo digitado entra no backup
   if (!(await db.campaigns.get(id))) throw new Error('A campanha que seria trocada não existe mais aqui.');
-  const { sig, backupId } = await makeBackup(id, SWAP_LABEL);
+  if (seen && seen !== (await signature(id))) throw new Error('A campanha daqui mudou depois da comparação. Nada foi trocado: importe de novo.');
+  const exported = lastExported(id);
+  const { sig, backupId } = await makeBackup(id, SWAP_LABEL, keep);
   await withoutHistory(() => importCampaignRaw(data, '', { id, sig }));
-  return { id, backupId };
+  return { id, backupId, exported };
 }
 
 /** Volta, no mesmo lugar, à campanha como estava num backup. O que havia agora também vira backup. */
-export async function swapBack(id: Id, backupId: Id) {
+export async function swapBack({ id, backupId, exported }: Swapped) {
   const b = await db.backups.get(backupId);
   if (!b) throw new Error('Backup não encontrado.');
-  await swapCampaign(id, validateExport(JSON.parse(b.data)));
+  await swapCampaign(id, validateExport(JSON.parse(b.data)), { keep: backupId });
+  setExported(id, exported); // a de antes não veio de arquivo nenhum: o lembrete de cópia volta a valer para ela
 }
 
 // ---------- Backups automáticos (dentro do IndexedDB) ----------
@@ -465,34 +475,40 @@ export async function signature(campaignId: Id) {
 const SWAP_LABEL = 'Antes de trocar pelo arquivo';
 let line: Promise<unknown> = Promise.resolve();
 /** Um de cada vez: dois ao mesmo tempo não veriam um ao outro e gravariam em dobro. */
-export function createBackup(campaignId: Id, label = 'Automático'): Promise<unknown> {
-  const p = line.then(() => backupNow(campaignId, label));
+export function createBackup(campaignId: Id, label = 'Automático', protect?: Id): Promise<unknown> {
+  const p = line.then(() => backupNow(campaignId, label, protect));
   line = p.catch(() => {});
   return p;
 }
-const makeBackup = async (campaignId: Id, label: string) => (await createBackup(campaignId, label)) as { sig: string; backupId: Id };
+const makeBackup = async (campaignId: Id, label: string, protect?: Id) => (await createBackup(campaignId, label, protect)) as { sig: string; backupId: Id };
 
-async function backupNow(campaignId: Id, label: string) {
+/** `protect`: um backup que está sendo usado agora e não pode sair para dar lugar. */
+async function backupNow(campaignId: Id, label: string, protect?: Id) {
   if (label === 'Automático' && !(await db.campaigns.get(campaignId))) return; // excluída em outra aba: não é falha de backup
   const sig = await signature(campaignId);
   const list = await db.backups.where('campaignId').equals(campaignId).sortBy('createdAt');
   if (label === 'Automático' && list.length && list[list.length - 1].sig === sig) return; // nada mudou
   const backup = { id: uid(), campaignId, createdAt: Date.now(), label, data: JSON.stringify(await exportCampaign(campaignId)), sig };
-  try {
+  // confere no mesmo passo: a campanha pode ter sido excluída enquanto era lida, e o backup ficaria perdido
+  const add = () => db.transaction('rw', [db.campaigns, db.backups], async () => {
+    if (!(await db.campaigns.get(campaignId))) throw new Error('Campanha não encontrada.');
     await db.backups.add(backup);
+  });
+  try {
+    await add();
   } catch (err) {
-    if (!isQuotaError(err)) throw err;
+    if (!isQuotaError(err)) { if (label === 'Automático' && !(await db.campaigns.get(campaignId))) return; throw err; }
     // sem espaço: abre lugar um backup por vez, do menos importante ao mais, e nunca apaga o mais novo
     const keep = pinnedBackups(list);
-    const spare = list.slice(0, -1).sort((a, b) => Number(keep.has(a.id)) - Number(keep.has(b.id)) || a.createdAt - b.createdAt);
+    const spare = list.slice(0, -1).filter((b) => b.id !== protect).sort((a, b) => Number(keep.has(a.id)) - Number(keep.has(b.id)) || a.createdAt - b.createdAt);
     let saved = false;
     for (const old of spare) {
       await db.backups.delete(old.id);
-      try { await db.backups.add(backup); saved = true; break; } catch (e) { if (!isQuotaError(e)) throw e; }
+      try { await add(); saved = true; break; } catch (e) { if (!isQuotaError(e)) throw e; }
     }
     if (!saved) throw err;
   }
-  await pruneBackups(campaignId);
+  await pruneBackups(campaignId, protect);
   return { sig, backupId: backup.id };
 }
 
@@ -504,10 +520,11 @@ function pinnedBackups(list: Backup[]): Set<Id> {
 }
 
 /** Mantém os mais novos dentro do limite de quantidade e de espaço. O mais novo e os de pinnedBackups ficam sempre. */
-async function pruneBackups(campaignId: Id) {
+async function pruneBackups(campaignId: Id, protect?: Id) {
   const all = (await db.backups.where('campaignId').equals(campaignId).sortBy('createdAt')).reverse();
   const keep = pinnedBackups(all);
   if (all.length) keep.add(all[0].id);
+  if (protect && all.some((b) => b.id === protect)) keep.add(protect);
   // os protegidos ocupam o espaço primeiro; o resto entra do mais novo ao mais velho, enquanto couber
   let total = all.reduce((s, b) => s + (keep.has(b.id) ? b.data.length : 0), 0);
   let count = keep.size;
@@ -549,8 +566,9 @@ export const slug = (s: string) =>
 
 // ---------- lembrete de exportação ----------
 const EXP_KEY = (id: Id) => `grimorio:exportado:${id}`;
-export const lastExported = (id: Id) => Number(localStorage.getItem(EXP_KEY(id))) || 0;
-export const markExported = (ids: Id[]) => ids.forEach((id) => localStorage.setItem(EXP_KEY(id), String(Date.now())));
+export const lastExported = (id: Id) => { try { return Number(localStorage.getItem(EXP_KEY(id))) || 0; } catch { return 0; } };
+const setExported = (id: Id, at: number) => { try { if (at) localStorage.setItem(EXP_KEY(id), String(at)); else localStorage.removeItem(EXP_KEY(id)); } catch { /* sem onde anotar: só o lembrete erra a conta */ } };
+export const markExported = (ids: Id[]) => ids.forEach((id) => setExported(id, Date.now()));
 
 /** Exporta e baixa uma campanha, registrando a data (usada pelo lembrete). */
 export async function downloadCampaign(id: Id, filename: string) {

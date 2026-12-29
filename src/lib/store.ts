@@ -24,8 +24,10 @@ interface UI {
   confirmReq: ConfirmReq | null;
   confirm: (o: { title: string; message: string; confirmLabel?: string; danger?: boolean }) => Promise<boolean>;
   /** resultado da última importação, enquanto a janela dele está aberta */
-  importReport: ImportReport | null;
-  setImportReport: (r: ImportReport | null) => void;
+  importReport: (ImportReport & { undo?: () => void }) | null;
+  setImportReport: (r: UI['importReport']) => void;
+  /** um arquivo está sendo lido ou gravado: outro espera a vez */
+  importing: boolean;
   /** o arquivo traz campanhas que já existem aqui: a janela pergunta o que fazer com cada uma */
   importAsk: { seq: number; items: ImportItem[]; resolve: (c: ImportChoice[] | null) => void } | null;
   askImport: (items: ImportItem[]) => Promise<ImportChoice[] | null>;
@@ -62,6 +64,7 @@ export const useUI = create<UI>((set, get) => ({
       set({ confirmReq: { title, message, confirmLabel, danger, resolve: (ok) => { set({ confirmReq: null }); resolve(ok); } } })),
   importReport: null,
   setImportReport: (importReport) => set({ importReport }),
+  importing: false,
   importAsk: null,
   askImport: (items) => new Promise((resolve) => {
     get().importAsk?.resolve(null); // um arquivo por vez

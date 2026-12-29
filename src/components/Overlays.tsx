@@ -8,11 +8,13 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 
 /** Mantém o Tab circulando dentro de `root` (janelas modais). */
 export function trapTab(e: KeyboardEvent, root: HTMLElement) {
-  const els = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => (x.checkVisibility ? x.checkVisibility() : x.getClientRects().length > 0));
+  // num grupo de rádios, o Tab só para no marcado
+  const skipped = (x: HTMLElement) => x instanceof HTMLInputElement && x.type === 'radio' && !x.checked && !!root.querySelector(`input[name="${CSS.escape(x.name)}"]:checked`);
+  const els = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => !skipped(x) && (x.checkVisibility ? x.checkVisibility() : x.getClientRects().length > 0));
   if (!els.length) return;
   const first = els[0]; const last = els[els.length - 1];
   const inside = root.contains(document.activeElement);
-  if (e.shiftKey && (document.activeElement === first || !inside)) { e.preventDefault(); last.focus(); }
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === root || !inside)) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && (document.activeElement === last || !inside)) { e.preventDefault(); first.focus(); }
 }
 
