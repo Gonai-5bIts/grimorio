@@ -30,15 +30,17 @@ const keyOf = (e: Entity) => `${e.kind}:${e.name}:${e.createdAt}`;
 
 /** Impressão digital de tudo que foi escrito, menos a posição dos cartões no mapa mental. Espera dados de `validateExport`. */
 export function coreOf(d: CampaignExport): string {
-  const refs = new Map<Id, string>([
-    ...d.entities.map((e) => [e.id, keyOf(e)] as const), ...d.sessions.map((s) => [s.id, `sessao:${s.number}:${s.createdAt}`] as const),
-    ...(d.maps ?? []).map((m) => [m.id, `mapa:${m.name}:${m.createdAt}`] as const),
-  ]);
-  const types = new Map(d.campaign.relationTypes.map((t) => [t.id, t.label])); // um tipo e um elemento podem ter o mesmo id
+  // uma lista por tipo de registro: um mapa e um local podem ter o mesmo id (na campanha de exemplo têm)
+  const refs = new Map<Id, string>(d.entities.map((e) => [e.id, keyOf(e)]));
+  const other: Record<string, Map<Id, string>> = {
+    typeId: new Map(d.campaign.relationTypes.map((t) => [t.id, t.label])),
+    mapId: new Map((d.maps ?? []).map((m) => [m.id, `mapa:${m.name}:${m.createdAt}`])),
+    revealedIn: new Map(d.sessions.map((s) => [s.id, `sessao:${s.number}:${s.createdAt}`])),
+  };
   const blank = (v: unknown) => v === undefined || v === null || v === '' || v === false || (typeof v === 'object' && (Array.isArray(v) ? !v.length : !Object.keys(v as object).length));
   const canon = (v: unknown, key = ''): unknown => {
     if (REFS.has(key)) { // quem aponta para algo que não existe mais não conta: a importação limpa
-      const one = (x: unknown) => (key === 'typeId' ? types : refs).get(x as Id);
+      const one = (x: unknown) => (other[key] ?? refs).get(x as Id);
       return Array.isArray(v) ? v.map(one).filter(Boolean) : one(v);
     }
     if (Array.isArray(v)) return v.map((x) => canon(x));

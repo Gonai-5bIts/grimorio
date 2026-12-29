@@ -29,6 +29,15 @@ describe('impressão digital', () => {
     const pc = await start('Viagem'); const cel = await send(pc); const pc2 = await send(cel);
     expect(await print(cel)).toBe(await print(pc)); expect(await print(pc2)).toBe(await print(pc));
   });
+  it('mapa e local com o mesmo id não se confundem', async () => {
+    const pc = await start('Mesmo id'); const m = (await db.maps.where('campaignId').equals(pc).first())!; const l = (await db.entities.where('campaignId').equals(pc).toArray()).find((e) => e.kind === 'location')!;
+    const f = JSON.parse((await file(pc)).replaceAll(m.id, l.id)); f.entities.find((e: { name: string }) => e.name === 'Ana').parentId = l.id; f.maps[0].locationId = l.id;
+    const { ids } = await importFile(JSON.stringify(f)); expect(await print(ids[0])).toBe(coreOf(validateExport(f)));
+  });
+  it('nome gigante no arquivo é cortado, com aviso', async () => {
+    const f = JSON.parse(await file(await start('Gigante'))); f.campaign.name = '🐉'.repeat(100000); f.entities[0].name = 'A'.repeat(200000);
+    const { items, notes } = await readImport(JSON.stringify(f)); expect([...items[0].data.campaign.name]).toHaveLength(300); expect(items[0].data.entities[0].name.length).toBe(300); expect(notes.some((n) => /comprido/.test(n.text))).toBe(true);
+  });
   it('vale para a campanha de exemplo inteira', async () => {
     const pc = await createSample(); const cel = await send(pc);
     expect(await print(cel)).toBe(await print(pc)); expect(await rel(await file(pc), cel)).toBe('same');
@@ -154,6 +163,11 @@ describe('trocar', () => {
       await swapBack(swapped[0]); const back = await db.sessions.where('campaignId').equals(pc).toArray(); expect(back.map((s) => box.get(`grimorio:rascunho:${s.id}:registro`)).sort()).toEqual(['dois', 'um']); expect(box.has(`grimorio:exportado:${pc}`)).toBe(false);
       await commitImport(await readImport(JSON.stringify({ ...(await exportCampaign(pc)), sessions: [], entities: [] })), [{ how: 'swap', id: pc }]); await deleteCampaign(pc); expect([...box.keys()].filter((k) => k.includes('rascunho'))).toEqual([]);
     } finally { vi.unstubAllGlobals(); }
+  });
+  it('data impossível no arquivo vira uma data de verdade', () => {
+    for (const bad of [1e300, -1e17, NaN, 'ontem', null]) {
+      const c = validateExport({ format: 'grimorio-campanha', version: 1, exportedAt: 5, entities: [], relationships: [], sessions: [], campaign: { name: 'x', createdAt: bad, updatedAt: bad } }).campaign; expect([c.createdAt, c.updatedAt]).toEqual([5, 5]);
+    }
   });
   it('versões adulteradas no arquivo são descartadas', () => {
     const base = { format: 'grimorio-campanha', version: 1, entities: [], relationships: [], sessions: [], campaign: { name: 'x', origin: '<img>', versions: [1, null, '<b>', 'abc', 'x'.repeat(999)] } };

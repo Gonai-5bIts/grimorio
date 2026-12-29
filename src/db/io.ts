@@ -68,6 +68,8 @@ export async function exportAll() {
 const isObj = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown, d = '') => (typeof v === 'string' ? v : d);
 const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+/** Data em milissegundos; fora do que o calendário alcança, viraria "Invalid Date" na tela. */
+const time = (v: unknown, d: number) => (typeof v === 'number' && v >= 0 && v <= 8.64e15 ? v : d);
 const strArr = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const strRec = (v: unknown): Record<string, string> =>
   (isObj(v) ? Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === 'string')) : {});
@@ -101,7 +103,7 @@ function sanitizeEntity(e: Record<string, any>, now: number): Entity {
       revealedIn: typeof x.revealedIn === 'string' ? x.revealedIn : null,
     }))),
     tags: strArr(e.tags), favorite: !!e.favorite, parentId: typeof e.parentId === 'string' ? e.parentId : null, pos,
-    createdAt: num(e.createdAt, now), updatedAt: num(e.updatedAt, now),
+    createdAt: time(e.createdAt, now), updatedAt: time(e.updatedAt, now),
   };
 }
 
@@ -114,7 +116,7 @@ function sanitizeSession(s: Record<string, any>, i: number, now: number): Sessio
       status: ITEM_STATUS.includes(it.status) ? it.status : 'planned',
     }))),
     prep: str(s.prep), notes: str(s.notes), summary: str(s.summary), highlights: str(s.highlights),
-    linkedIds: strArr(s.linkedIds), createdAt: num(s.createdAt, now), updatedAt: num(s.updatedAt, now),
+    linkedIds: strArr(s.linkedIds), createdAt: time(s.createdAt, now), updatedAt: time(s.updatedAt, now),
   };
 }
 
@@ -140,7 +142,7 @@ function sanitizeMap(m: Record<string, any>, now: number): CampaignMap {
     id: str(m.id) || uid(), campaignId: str(m.campaignId), name: str(m.name, 'Mapa'), description: str(m.description),
     locationId: typeof m.locationId === 'string' ? m.locationId : null, image: safeImage(m.image),
     imageW: sized ? m.imageW : 0, imageH: sized ? m.imageH : 0, scale, links: uniqueIds(links), pins: uniqueIds(pins),
-    createdAt: num(m.createdAt, now), updatedAt: num(m.updatedAt, now),
+    createdAt: time(m.createdAt, now), updatedAt: time(m.updatedAt, now),
   };
 }
 
@@ -171,7 +173,7 @@ export function validateExport(input: unknown): CampaignExport {
     if (!Array.isArray(v[k])) throw new Error(`Lista "${k}" ausente ou inválida.`);
   }
   // o que veio sem data ganha a do arquivo, e não a de agora: o mesmo arquivo lido duas vezes tem de dar igual
-  const now = num(v.exportedAt, num(v.campaign.createdAt, Date.now()));
+  const now = time(v.exportedAt, time(v.campaign.createdAt, Date.now()));
   const ids = new Set<string>();
   const entities = v.entities.map((e: unknown) => {
     if (!isObj(e) || typeof e.id !== 'string' || !e.id || !KIND_ORDER.includes(e.kind)) throw new Error('Elemento inválido no arquivo.');
@@ -184,7 +186,7 @@ export function validateExport(input: unknown): CampaignExport {
     .map((r: Record<string, any>) => ({
       id: str(r.id) || uid(), campaignId: str(r.campaignId), sourceId: r.sourceId, targetId: r.targetId,
       typeId: typeof r.typeId === 'string' ? r.typeId : null, label: str(r.label),
-      createdAt: num(r.createdAt, now), updatedAt: num(r.updatedAt, now),
+      createdAt: time(r.createdAt, now), updatedAt: time(r.updatedAt, now),
     }));
   const sids = new Set<string>();
   const sessions = v.sessions.filter(isObj).map((s: Record<string, any>, i: number) => {
@@ -215,9 +217,9 @@ export function validateExport(input: unknown): CampaignExport {
     ...(party ? { party } : {}), ...(travel ? { travel } : {}),
     ...(isUid(c.origin) ? { origin: c.origin } : {}), ...(cleanVersions(c.versions).length ? { versions: cleanVersions(c.versions) } : {}),
     ...(cover ? { cover } : {}), ...(cover?.kind === 'image' ? { coverImage } : {}),
-    createdAt: num(c.createdAt, now), updatedAt: num(c.updatedAt, now),
+    createdAt: time(c.createdAt, now), updatedAt: time(c.updatedAt, now),
   };
-  return { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: num(v.exportedAt, now), campaign, entities, relationships, sessions, maps, mapaMental: sanitizeMindTree(v.mapaMental) };
+  return { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: time(v.exportedAt, now), campaign, entities, relationships, sessions, maps, mapaMental: sanitizeMindTree(v.mapaMental) };
 }
 
 /**

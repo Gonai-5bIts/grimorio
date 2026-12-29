@@ -46,7 +46,7 @@ export function CampaignCard({ g, i }: { g: Glance; i: number }) {
           <span className="ccard-text">
             <h3>{c.name}</h3>
             {c.system && <span className="muted small truncate" title={c.system}>{c.system}</span>}
-            <p className="clamp2">{c.description || <span className="muted">Sem premissa.</span>}</p>
+            <p className="clamp2">{c.description.slice(0, 600) || <span className="muted">Sem premissa.</span>}</p>
             <span className="muted small">{plural(g.count, 'elemento', 'elementos')}, editada {relTime(c.updatedAt)}</span>
           </span>
         </a>

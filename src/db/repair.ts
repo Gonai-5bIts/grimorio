@@ -55,6 +55,7 @@ const FIELD_WORDS: Record<string, string[]> = {
   giverId: ['giver', 'questgiver', 'quemofereceu', 'contratante'], reward: ['recompensa'], steps: ['etapas', 'passos'],
 };
 
+const MAX_NAME = 300;
 export function repairFile(input: unknown): { data: unknown; notes: ImportNote[] } {
   const notes: ImportNote[] = [];
   const note = (tone: ImportNote['tone'], text: string, sample = '') => {
@@ -397,6 +398,15 @@ export function repairFile(input: unknown): { data: unknown; notes: ImportNote[]
     t.soltos = walk(t.soltos, 0);
     d.mapaMental = t;
   } else if (!empty(d.mapaMental)) note('lost', '"mapaMental" em formato que não deu para ler');
+
+  // um nome de milhares de letras seguidas trava o desenho da tela inicial, e aí nem dá para excluir a campanha
+  const short = (o: Obj, k: string) => {
+    if (typeof o[k] !== 'string' || o[k].length <= MAX_NAME) return;
+    note('fixed', `Nome comprido demais foi cortado em ${MAX_NAME} letras`, o[k]);
+    o[k] = `${[...o[k].slice(0, MAX_NAME * 2)].slice(0, MAX_NAME - 1).join('')}…`;
+  };
+  short(d.campaign, 'name');
+  for (const [part, k] of [['entities', 'name'], ['sessions', 'title'], ['maps', 'name']] as const) (d[part] as Obj[]).forEach((o) => short(o, k));
 
   notes.sort((a, b) => Number(b.tone === 'lost') - Number(a.tone === 'lost') || b.count - a.count);
   return { data: d, notes };

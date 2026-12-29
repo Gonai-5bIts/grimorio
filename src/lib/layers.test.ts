@@ -4,8 +4,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 type S = { state: unknown; url: string };
 let steps: S[]; let at: number; let asked = false; const hear = new Map<string, Set<() => void>>();
 const fire = (t: string) => hear.get(t)?.forEach((f) => f());
-const wait = () => new Promise((r) => setTimeout(r, 80));
-const settle = () => new Promise((r) => setTimeout(r, 260)); // o passo de uma camada fechada espera um instante antes de sair
+// relógio de mentira: com o computador ocupado, esperar de verdade falhava à toa
+const wait = () => vi.advanceTimersByTimeAsync(80);
+const settle = () => vi.advanceTimersByTimeAsync(260); // o passo de uma camada fechada espera um instante antes de sair
 const tap = () => fire('pointerup');
 const visit = (url: string) => { steps.length = ++at; steps[at] = { state: null, url }; fire('popstate'); fire('hashchange'); };
 const back = async (d = -1) => { history.go(d); await wait(); };
@@ -13,6 +14,7 @@ const shape = () => steps.map((s) => `${s.url}${(s.state as { n: number })?.n ||
 
 let L: typeof import('./layers');
 beforeEach(async () => {
+  vi.useFakeTimers();
   steps = [{ state: null, url: 'a' }]; at = 0; asked = false; hear.clear();
   const history = {
     get state() { return steps[at].state; },
@@ -25,7 +27,7 @@ beforeEach(async () => {
   const box = new Map<string, string>(); vi.stubGlobal('sessionStorage', { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, v) });
   vi.resetModules(); L = await import('./layers'); tap();
 });
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it('Voltar fecha uma camada por vez e só depois troca de tela', async () => {
   visit('b'); await wait();
@@ -52,7 +54,7 @@ it('fechar e ir para outra tela: o passo que sobrou é pulado nos dois sentidos'
 
 it('navegar enquanto o navegador ainda desfaz o passo não perde a tela nova', async () => {
   const l = L.addLayer(() => {}); await wait();
-  L.dropLayer(l); while (!asked) await new Promise((r) => setTimeout(r, 1)); visit('b'); await wait(); await wait();
+  L.dropLayer(l); while (!asked) await vi.advanceTimersByTimeAsync(1); visit('b'); await wait(); await wait();
   expect(steps[at].url).toBe('b'); await back(); expect(at).toBe(0);
 });
 

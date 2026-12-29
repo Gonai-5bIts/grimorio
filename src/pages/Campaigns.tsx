@@ -93,7 +93,7 @@ function Hero({ g, create }: { g: Glance; create: () => void }) {
       <div className="hero-text">
         <p className="hero-kicker">{sample ? 'Uma campanha pronta para explorar' : 'Continuar de onde parou'}</p>
         <h1>{c.name}</h1>
-        {c.description && <p className="hero-lede">{c.description}</p>}
+        {c.description && <p className="hero-lede">{c.description.slice(0, 600)}</p>}
         <p className="hero-next">
           {g.next ? <>Próxima sessão: <strong>{next}</strong>{g.next.date ? ` (${showDay(g.next.date, { day: 'numeric', month: 'long' })})` : ''}</>
             : <>Nenhuma sessão planejada. Mexida {relTime(c.updatedAt)}.</>}
