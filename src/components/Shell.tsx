@@ -8,7 +8,9 @@ import { redo, undo, useHistory } from '../lib/history';
 import { downloadCampaign, lastExported, slug } from '../db/io';
 import { useCampaign } from '../lib/campaign';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
-import { href, go, useRoute } from '../lib/router';
+import { href, go, swap, useRoute } from '../lib/router';
+import { isNarrow } from '../lib/device';
+import { useBackLayer, useScrollMemory } from '../lib/layers';
 import { useUI } from '../lib/store';
 import { save, settled } from '../lib/save';
 import { canUseFolder, useFolder } from '../lib/folder';
@@ -22,6 +24,20 @@ export function Shell({ children }: { children: ReactNode }) {
   const counts = Object.fromEntries(KIND_ORDER.map((k) => [k, entities.filter((e) => e.kind === k).length]));
   useEffect(() => { setSidebarOpen(false); }, [route.section, route.sub, setSidebarOpen]);
   const nav = useSlide<HTMLElement>('.nav-item.active');
+  const content = useRef<HTMLElement>(null); const side = useRef<HTMLElement>(null);
+  useScrollMemory(content, route);
+  // em tela estreita a lateral é um menu que cobre a tela
+  useBackLayer(sidebarOpen, () => setSidebarOpen(false));
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const prev = document.activeElement as HTMLElement | null;
+    (side.current?.querySelector<HTMLElement>('.nav-item.active') ?? side.current?.querySelector('a'))?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setSidebarOpen(false); } };
+    window.addEventListener('keydown', onKey, true);
+    return () => { window.removeEventListener('keydown', onKey, true); if (prev && document.contains(prev) && side.current?.contains(document.activeElement)) prev.focus(); };
+  }, [sidebarOpen, setSidebarOpen]);
+  // dentro de um mapa e no mapa mental as ferramentas já ocupam a base da tela
+  const tabs = route.section !== 'mapa' && !(route.section === 'mapas' && route.sub);
 
   const item = (section: string, icon: ReactNode, label: string, count?: number) => (
     <a key={section} href={href(campaign.id, section)} className={`nav-item ${route.section === section ? 'active' : ''}`}
@@ -31,8 +47,8 @@ export function Shell({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div className={`shell ${route.section === 'mapa' ? 'is-map' : ''}`}>
-      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
+    <div className={`shell ${route.section === 'mapa' ? 'is-map' : ''} ${tabs ? 'has-tabs' : ''}`}>
+      <aside ref={side} className={`sidebar ${sidebarOpen ? 'open' : ''}`} onClick={(e) => { if (isNarrow() && (e.target as Element).closest('a')) setSidebarOpen(false); }}>
         <a href="#/" className="brand" title="Todas as campanhas">
           <BookOpen size={20} strokeWidth={1.6} />
           <span>Grimório</span>
@@ -57,25 +73,48 @@ export function Shell({ children }: { children: ReactNode }) {
           {item('busca', <Search size={17} />, 'Busca')}
           {item('config', <Settings size={17} />, 'Configurações')}
         </nav>
+        <div className="side-foot"><ThemeToggle named /></div>
       </aside>
       {sidebarOpen && <div className="sidebar-scrim" onClick={() => setSidebarOpen(false)} />}
       <div className="main">
         <Topbar />
         <FolderBar />
         <ExportReminder />
-        <main className="content">{children}</main>
+        <main ref={content} className="content">{children}</main>
+        {tabs && <TabBar />}
       </div>
     </div>
   );
 }
 
-export function ThemeToggle() {
+/** Telas estreitas: as seções mais usadas ao alcance do polegar. O resto está no Menu. */
+function TabBar() {
+  const { campaign } = useCampaign();
+  const { section } = useRoute();
+  const { sidebarOpen, setSidebarOpen } = useUI();
+  const bar = useSlide<HTMLElement>('.active');
+  const tabs: [string, ReactNode, string][] = [
+    ['visao', <LayoutDashboard size={20} />, 'Visão geral'], ['mesa', <Swords size={20} />, 'Mesa'],
+    ['sessoes', <CalendarDays size={20} />, 'Sessões'], ['mapas', <MapIcon size={20} />, 'Mapas'],
+  ];
+  const other = !tabs.some(([s]) => s === section);
+  return (
+    <nav ref={bar} className="tabbar" aria-label="Atalhos">
+      {tabs.map(([s, icon, label]) => (
+        <a key={s} href={href(campaign.id, s)} className={section === s ? 'active' : ''} aria-current={section === s ? 'page' : undefined}>{icon}<span>{label}</span></a>
+      ))}
+      <button type="button" className={other ? 'active' : ''} aria-expanded={sidebarOpen} title="Todas as seções da campanha" onClick={() => setSidebarOpen(true)}><Menu size={20} /><span>Menu</span></button>
+    </nav>
+  );
+}
+
+export function ThemeToggle({ named }: { named?: boolean }) {
   const t = useLook((s) => s.theme);
   const next: Theme = t === 'dark' ? 'light' : 'dark';
   return (
-    <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={() => setTheme(next)}
+    <button type="button" className={`btn btn-ghost btn-sm ${named ? '' : 'btn-icon theme-top'}`} onClick={() => setTheme(next)}
       aria-label={next === 'dark' ? 'Usar tema escuro' : 'Usar tema claro'} title={next === 'dark' ? 'Tema escuro' : 'Tema claro (caderno)'}>
-      {t === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+      {t === 'dark' ? <Sun size={16} /> : <Moon size={16} />}{named && (next === 'dark' ? 'Usar tema escuro' : 'Usar tema claro')}
     </button>
   );
 }
@@ -122,7 +161,7 @@ function Topbar() {
             setQ(e.target.value);
             // busca instantânea: digitar já leva aos resultados
             const url = href(campaign.id, 'busca', null, { q: e.target.value });
-            if (route.section === 'busca') location.replace(url); else location.hash = url;
+            if (route.section === 'busca') swap(url); else location.hash = url;
           }} />
         <kbd>Ctrl K</kbd>
       </form>
@@ -162,7 +201,7 @@ function UndoRedo() {
     <span className="undo-redo">
       <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={!h.canUndo} onClick={() => run('undo')}
         aria-label="Desfazer" title={h.canUndo ? `Desfazer ${h.nextUndo} (Ctrl+Z)` : 'Nada para desfazer'}><Undo2 size={16} /></button>
-      <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={!h.canRedo} onClick={() => run('redo')}
+      <button type="button" className="btn btn-ghost btn-sm btn-icon redo" disabled={!h.canRedo} onClick={() => run('redo')}
         aria-label="Refazer" title={h.canRedo ? `Refazer ${h.nextRedo} (Ctrl+Y)` : 'Nada para refazer'}><Redo2 size={16} /></button>
       <ThemeToggle />
     </span>

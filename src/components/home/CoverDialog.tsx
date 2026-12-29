@@ -6,6 +6,8 @@ import { setCover } from '../../db/repo';
 import type { CampaignCover, Id } from '../../db/types';
 import { isAnimated, readCover } from '../../lib/animated';
 import { coverOf, shrinkCover, useCover, type CoverSource } from '../../lib/home';
+import { isTouch } from '../../lib/device';
+import { useBackLayer } from '../../lib/layers';
 import { errorMessage, saved } from '../../lib/save';
 import { buildSky } from '../../lib/stars';
 import { useUI } from '../../lib/store';
@@ -44,6 +46,7 @@ export function CoverDialog({ campaignId, close }: { campaignId: Id; close: () =
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null); const file = useRef<HTMLInputElement>(null);
   const shut = useRef(close); shut.current = close;
+  useBackLayer(true, close);
   const cover = draft === undefined ? data?.campaign.cover ?? null : draft;
   const picture = upload || data?.image || '';
 
@@ -109,7 +112,7 @@ export function CoverDialog({ campaignId, close }: { campaignId: Id; close: () =
   const about = cover?.kind === 'stars' ? 'O desenho das ligações da campanha. Muda sozinho conforme você cria.'
     : cover?.kind === 'map' ? 'Este mapa fica fixo como capa. Se ele for excluído, volta para a automática.'
       : cover?.kind === 'image' && moves ? (play ? 'O seu GIF fica se mexendo no cartão. Ele vai inteiro nos backups e nos arquivos exportados.'
-        : 'O seu GIF está parado porque as animações estão reduzidas, nas Configurações da tela inicial ou no seu computador.')
+        : 'O seu GIF está parado porque as animações estão reduzidas, nas Configurações da tela inicial ou no seu aparelho.')
       : cover?.kind === 'image' ? 'A sua imagem. Ela vai junto nos backups e nos arquivos exportados.'
         : 'O Grimório escolhe: o primeiro mapa com imagem ou, sem mapa, a constelação.';
   const opt = (on: boolean, icon: React.ReactNode, label: string, title: string, pick: () => void) => (
@@ -132,7 +135,7 @@ export function CoverDialog({ campaignId, close }: { campaignId: Id; close: () =
         <div className="cover-opts" role="group" aria-label="Tipo de capa">
           {opt(!cover, <Wand2 size={16} />, 'Automática', 'O Grimório escolhe a capa', () => setDraft(null))}
           {opt(cover?.kind === 'stars', <Sparkles size={16} />, 'Constelação', 'Usa o desenho das ligações, mesmo que haja mapas', () => setDraft({ kind: 'stars' }))}
-          {opt(cover?.kind === 'image', <ImagePlus size={16} />, picture && cover?.kind === 'image' ? 'Trocar imagem' : 'Imagem ou GIF', 'Escolher uma imagem ou um GIF animado do computador (GIF: até 6 MB). Também dá para arrastar ou colar aqui.', () => (picture && cover?.kind !== 'image' ? setDraft({ kind: 'image' }) : file.current?.click()))}
+          {opt(cover?.kind === 'image', <ImagePlus size={16} />, picture && cover?.kind === 'image' ? 'Trocar imagem' : 'Imagem ou GIF', 'Escolher uma imagem ou um GIF animado do aparelho (GIF: até 6 MB). Também dá para arrastar ou colar aqui.', () => (picture && cover?.kind !== 'image' ? setDraft({ kind: 'image' }) : file.current?.click()))}
           <input ref={file} type="file" accept="image/*" hidden aria-label="Imagem da capa" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void read(f); }} />
         </div>
         {data.maps.length > 0 && (
@@ -144,7 +147,7 @@ export function CoverDialog({ campaignId, close }: { campaignId: Id; close: () =
           </section>
         )}
         <div className="modal-actions">
-          <span className="muted small grow">Também dá para arrastar ou colar aqui. GIF colado costuma vir parado: prefira o arquivo.</span>
+          <span className="muted small grow">{isTouch() ? 'GIF: até 6 MB.' : 'Também dá para arrastar ou colar aqui. GIF colado costuma vir parado: prefira o arquivo.'}</span>
           <Btn variant="ghost" onClick={close}>Cancelar</Btn>
           <Btn variant="primary" disabled={busy} onClick={() => void keep()}>Salvar capa</Btn>
         </div>

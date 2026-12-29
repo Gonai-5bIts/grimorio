@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useBackLayer } from '../lib/layers';
 import { Btn } from './ui';
 
 /** Menu que nasce do botão. Fecha com Esc (e devolve o foco), clique fora ou quando um item chama `close`. */
@@ -8,6 +9,7 @@ export function Menu({ icon, label, showLabel, className = '', children }: {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const close = () => setOpen(false);
+  useBackLayer(open, close);
   useEffect(() => {
     if (!open) return;
     const out = (e: PointerEvent) => { const t = e.target as Element; if (!box.current?.contains(t) && !t.closest('.modal-scrim')) setOpen(false); };

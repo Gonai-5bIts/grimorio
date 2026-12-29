@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { AlertTriangle, ClipboardCopy, Upload, Wrench } from 'lucide-react';
 import { importFile, type ImportReport } from '../db/io';
 import type { ImportNote } from '../db/repair';
+import { useBackLayer } from '../lib/layers';
 import { go } from '../lib/router';
 import { errorMessage } from '../lib/save';
 import { plural } from '../lib/format';
@@ -65,6 +66,7 @@ export function ImportReportDialog() {
   const r = useUI((s) => s.importReport);
   const close = useUI((s) => s.setImportReport);
   const box = useRef<HTMLDivElement>(null);
+  useBackLayer(!!r, () => close(null));
   useEffect(() => {
     if (!r) return;
     const t = setTimeout(() => box.current?.focus(), 0);

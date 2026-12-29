@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { AlertTriangle, Check, Info, X } from 'lucide-react';
+import { useBackLayer } from '../lib/layers';
 import { useUI } from '../lib/store';
 import { Btn } from './ui';
 
@@ -19,6 +20,7 @@ export function ConfirmDialog() {
   const req = useUI((s) => s.confirmReq);
   const ok = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  useBackLayer(!!req, () => req?.resolve(false));
   useEffect(() => {
     if (!req) return;
     const prev = document.activeElement as HTMLElement | null;

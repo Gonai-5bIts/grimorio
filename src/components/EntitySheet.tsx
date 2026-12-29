@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, X, Trash2, Lock, Printer, Plus, Link2, Network, Eye, Pencil, ChevronRight, CalendarDays, EyeOff, Quote, KeyRound, Search as SearchIcon, BookOpen, ArrowLeftRight,
 } from 'lucide-react';
@@ -9,6 +9,7 @@ import { KINDS, likelyRelation } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { flushPending, save, saved } from '../lib/save';
 import { openSession } from '../lib/open-session';
+import { useBackLayers } from '../lib/layers';
 import { relinked, short } from '../lib/format';
 import { removeWithUndo } from '../lib/removal';
 import { trapTab } from './Overlays';
@@ -27,6 +28,9 @@ import { OnMaps } from './OnMaps';
 import { CLUES_GOAL } from './Secrets';
 import { SheetReader } from './SheetReader';
 
+/** Onde a pessoa estava em cada ficha da pilha, para o Voltar devolver ao mesmo ponto. */
+interface Place { top: number; reading?: boolean }
+
 export function Drawer() {
   const { drawer, drawerBack, closeDrawer } = useUI();
   const d = useCampaign();
@@ -34,6 +38,10 @@ export function Drawer() {
   const e = id ? d.byId.get(id) : undefined;
   const ref = useRef<HTMLElement>(null);
   const open = !!id;
+  useBackLayers(drawer.length, drawerBack); // o Voltar do aparelho passa pelas fichas, uma a uma
+  const places = useRef(new Map<Id, Place>());
+  for (const k of [...places.current.keys()]) if (!drawer.includes(k)) places.current.delete(k);
+  if (id && !places.current.has(id)) places.current.set(id, { top: 0 });
   // foco entra na ficha ao abrir e volta ao botão/cartão de origem ao fechar
   useEffect(() => {
     if (!open) return;
@@ -60,14 +68,14 @@ export function Drawer() {
     <>
       <div className="drawer-scrim" onClick={closeDrawer} />
       <aside ref={ref} className="drawer" role="dialog" aria-label="Ficha do elemento" key={id} tabIndex={-1}>
-        {e ? <EntitySheet e={e} canBack={drawer.length > 1} onBack={drawerBack} onClose={closeDrawer} />
+        {e ? <EntitySheet e={e} place={places.current.get(id)!} canBack={drawer.length > 1} onBack={drawerBack} onClose={closeDrawer} />
           : <div className="pad"><Btn icon={<X size={16} />} onClick={closeDrawer} aria-label="Fechar" /><p className="muted">Este elemento foi excluído.</p></div>}
       </aside>
     </>
   );
 }
 
-function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: boolean; onBack: () => void; onClose: () => void }) {
+function EntitySheet({ e, place, canBack, onBack, onClose }: { e: Entity; place: Place; canBack: boolean; onBack: () => void; onClose: () => void }) {
   const d = useCampaign();
   const { openEntity, toast } = useUI();
   const def = KINDS[e.kind];
@@ -76,7 +84,16 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
   const [showSecret, setShowSecret] = useState(true);
   // no modo mesa a ficha abre para ler; nos outros lugares, para editar
   const route = useRoute();
-  const [reading, setReading] = useState(route.section === 'mesa' && !e.name.endsWith('sem nome'));
+  const [reading, setReading] = useState(place.reading ?? (route.section === 'mesa' && !e.name.endsWith('sem nome')));
+  place.reading = reading;
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = body.current; const { top } = place;
+    if (!el || !top) return;
+    el.scrollTop = top;
+    const f = requestAnimationFrame(() => { el.scrollTop = top; }); // os campos crescem com o texto logo depois
+    return () => cancelAnimationFrame(f);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const conns = useMemo(() => connectionsOf(e.id, d), [e.id, d]);
   const sessions = d.sessions.filter((s) => s.linkedIds.includes(e.id));
@@ -142,7 +159,7 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
         <Btn variant="ghost" icon={<X size={16} />} onClick={onClose} aria-label="Fechar" title="Fechar (Esc)" />
       </header>
 
-      <div className="sheet-body">
+      <div ref={body} className="sheet-body" onScroll={(ev) => { place.top = ev.currentTarget.scrollTop; }}>
         {chain.length > 0 && (
           <nav className="crumbs" aria-label="Hierarquia">
             {chain.map((c) => (
@@ -175,7 +192,7 @@ function EntitySheet({ e, canBack, onBack, onClose }: { e: Entity; canBack: bool
             </div>
             {preview
               ? <div className="md-box" onDoubleClick={() => setPreview(false)}>
-                  {e.content ? <Markdown text={e.content} resolve={resolve} open={(x) => openEntity(x.id)} /> : <p className="muted">Vazio. Clique em Editar.</p>}
+                  {e.content ? <Markdown text={e.content} resolve={resolve} open={(x) => openEntity(x.id)} /> : <p className="muted">Vazio. Use Editar, logo acima.</p>}
                 </div>
               : <>
                   <AutoText multiline rows={8} value={e.content} saveKey={`${e.id}:content`} onCommit={(content) => up({ content })} suggest={suggest}

@@ -62,7 +62,7 @@ export function TripPanel(p: Props) {
           <div className="row gap-sm wrap" role="group" aria-label="Ritmo da viagem">
             {travel.paces.map((x) => <button key={x.id} type="button" className="chip chip-btn" aria-pressed={x.id === pace.id} title={`${fmtNum(x.speed)} ${x.unit} por hora`} onClick={() => pick(x.id)}>{x.name}</button>)}
           </div>
-          <p className="muted small">{fits ? `${pace.name}: ${fmtNum(pace.speed)} ${pace.unit} por hora, ${fmtNum(travel.hours)} h de viagem por dia.` : `O mapa está em "${sc.label}" e este ritmo em ${pace.unit}. Clique em Ajustar e diga quantos "${sc.label}" se anda por hora.`}</p>
+          <p className="muted small">{fits ? `${pace.name}: ${fmtNum(pace.speed)} ${pace.unit} por hora, ${fmtNum(travel.hours)} h de viagem por dia.` : `O mapa está em "${sc.label}" e este ritmo em ${pace.unit}. Use Ajustar e diga quantos "${sc.label}" se anda por hora.`}</p>
         </>
       )}
     </div>

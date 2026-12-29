@@ -7,7 +7,7 @@ import { pickSession, useCampaign, useResolve } from '../lib/campaign';
 import { KINDS } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { save, saved } from '../lib/save';
-import { hasKeyboard } from '../lib/device';
+import { hasKeyboard, isTouch } from '../lib/device';
 import { useDraft } from '../lib/draft';
 import { removeWithUndo } from '../lib/removal';
 import { createSession, uid, updateSession, type Patch } from '../db/repo';
@@ -136,7 +136,7 @@ function Table({ s }: { s: Session }) {
             </form>
             {kept && log.trim() && <p className="muted small">Você escreveu isto e ainda não registrou. O texto fica guardado neste aparelho até enviar.</p>}
             {logLines.length === 0
-              ? <p className="muted small">Escreva e aperte <kbd>Enter</kbd>. Cada linha vai para as anotações da sessão, com a hora.</p>
+              ? <p className="muted small">{isTouch() ? 'Escreva e toque em enviar.' : <>Escreva e aperte <kbd>Enter</kbd>.</>} Cada linha vai para as anotações da sessão, com a hora.</p>
               : <ul className="live-log">{[...logLines].reverse().map((l, i) => <li key={logLines.length - i}><Markdown text={l.replace(/^- /, '')} resolve={resolve} open={(e) => openEntity(e.id, true)} /></li>)}</ul>}
           </section>
 

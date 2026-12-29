@@ -25,13 +25,16 @@ import { withoutHistory } from '../lib/history';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/db';
 import { go, useRoute } from '../lib/router';
-import { lessMotion } from '../lib/device';
+import { isNarrow, lessMotion } from '../lib/device';
+import { useBackLayer } from '../lib/layers';
 import { norm } from '../lib/search';
 import { branchPairs, layoutMindMap, NODE_W, pairKey, placeMissing } from '../lib/mindmap';
 import { Btn, KindIcon } from '../components/ui';
 
 type ENode = Node<{ e: Entity; dim: boolean; hl: boolean }, 'entity'>;
 type EEdge = Edge<{ label: string; color: string; derived: boolean; curve: number; faint?: boolean }, 'floating'>;
+
+const LABELS = { 'controls.zoomIn.ariaLabel': 'Aproximar', 'controls.zoomOut.ariaLabel': 'Afastar', 'controls.fitView.ariaLabel': 'Ver o mapa inteiro' };
 
 export function MindMap() {
   // uma instância por campanha: enquadramento e filtros de uma não passam para a outra
@@ -270,6 +273,8 @@ function MapInner() {
 
   const allTags = useMemo(() => [...new Set(d.entities.flatMap((e) => e.tags))].sort(), [d.entities]);
   const selRel = selEdge ? d.relationships.find((r) => r.id === selEdge) : undefined;
+  // no celular estes painéis cobrem o mapa: o Voltar fecha o que estiver aberto
+  useBackLayer(isNarrow() && (!!menu || !!selRel || filtersOpen), () => { if (menu) setMenu(null); else if (selRel) setSelEdge(null); else setFiltersOpen(false); });
 
   return (
     <div className={`map-wrap reveal ${tidying ? 'is-tidying' : ''}`} ref={wrap} data-touch={touch || undefined}
@@ -283,6 +288,7 @@ function MapInner() {
         setMenu({ x: ev.clientX - b.left, y: ev.clientY - b.top, fx: fp.x - NODE_W / 2, fy: fp.y - 28 });
       }}>
       <ReactFlow<ENode, EEdge>
+        ariaLabelConfig={LABELS}
         nodes={nodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         nodesDraggable={!touch || moving} nodesConnectable={!touch}
@@ -299,7 +305,7 @@ function MapInner() {
       >
         <Background variant={BackgroundVariant.Dots} gap={24} size={1.2} color="var(--line-2)" />
         <FarFlag wrap={wrap} />
-        <Controls showInteractive={false} position="bottom-left" />
+        <Controls showInteractive={false} position="bottom-left" aria-label="Zoom do mapa" />
         <MiniMap pannable zoomable position="bottom-right" maskColor="color-mix(in srgb, var(--shade) 45%, transparent)"
           nodeColor={(n) => KINDS[(n as ENode).data.e.kind].color} nodeStrokeWidth={0} />
 
@@ -378,7 +384,7 @@ function MapInner() {
         {d.entities.length === 0 && (
           <Panel position="top-center" className="map-empty">
             <Network size={22} />
-            <p><strong>Mapa vazio.</strong> Use os botões acima ou dê um duplo clique no espaço para criar. Arraste da bolinha de um nó até outro para conectar.</p>
+            <p><strong>Mapa vazio.</strong> {touch ? 'Use os botões acima para criar. As ligações são feitas na ficha, em Conexões.' : 'Use os botões acima ou dê um duplo clique no espaço para criar. Arraste da bolinha de um nó até outro para conectar.'}</p>
           </Panel>
         )}
       </ReactFlow>

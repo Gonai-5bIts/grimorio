@@ -1,5 +1,6 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Search as SearchIcon, Star, CalendarDays, Hash } from 'lucide-react';
+import { isTouch } from '../lib/device';
 import { useCampaign } from '../lib/campaign';
 import { useRoute, go, href } from '../lib/router';
 import { useUI } from '../lib/store';
@@ -36,7 +37,7 @@ export function SearchPage() {
       <header className="page-head">
         <div><p className="eyebrow">Busca global</p><h1>{q ? <>Resultados para “{q}”</> : 'Buscar na campanha'}</h1></div>
       </header>
-      {!q && <p className="muted">Digite na barra superior (<kbd>Ctrl K</kbd>). Busca em nomes, descrições, campos, textos de notas, segredos e sessões. Use <code>#etiqueta</code> para buscar só etiquetas.</p>}
+      {!q && <p className="muted">{isTouch() ? 'Digite na busca do alto da tela.' : <>Digite na barra superior (<kbd>Ctrl K</kbd>).</>} Busca em nomes, descrições, campos, textos de notas, segredos e sessões. Use <code>#etiqueta</code> para buscar só etiquetas.</p>}
 
       {q && (
         <div className="filter-chips" role="group" aria-label="Filtrar por tipo">

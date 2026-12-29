@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { replaceUrl } from './layers'; // primeiro: ele guarda a rolagem antes de a tela trocar
 
 // Rotas em hash (funciona aberto de qualquer pasta / hospedagem estática):
 //   #/                      campanhas
@@ -22,8 +23,11 @@ const subs = new Set<() => void>();
 window.addEventListener('hashchange', () => { current = parse(); subs.forEach((f) => f()); });
 
 /** Tira o que vem depois do "?" sem criar um passo no histórico. */
-export function dropQuery() {
-  history.replaceState(null, '', location.hash.split('?')[0]);
+export const dropQuery = () => swap(location.hash.split('?')[0]);
+
+/** Troca o endereço sem criar um passo no histórico, e a tela acompanha. */
+export function swap(url: string) {
+  replaceUrl(url);
   current = parse(); subs.forEach((f) => f());
 }
 

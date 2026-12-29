@@ -8,7 +8,8 @@ import { openSample } from '../../lib/open-campaign';
 import { sampleId } from '../../lib/sample-campaign';
 import { useUI } from '../../lib/store';
 import { setMotion, setTheme, useLook, type Motion, type ThemePref } from '../../lib/theme';
-import { iosBrowser } from '../../lib/device';
+import { iosBrowser, isTouch } from '../../lib/device';
+import { useBackLayer } from '../../lib/layers';
 import { canUseFolder } from '../../lib/folder';
 import { FolderPanel } from '../FolderCopy';
 import { ImportBtn } from '../ImportReport';
@@ -21,12 +22,12 @@ export type SettingsTab = 'visual' | 'dados' | 'ajuda';
 const THEMES: { v: ThemePref; label: string; about: string }[] = [
   { v: 'light', label: 'Claro', about: 'Papel de caderno, melhor em lugar iluminado.' },
   { v: 'dark', label: 'Escuro', about: 'Noite azul, cansa menos na mesa à meia-luz.' },
-  { v: 'system', label: 'Do sistema', about: 'Acompanha o tema do computador, inclusive se ele trocar sozinho à noite.' },
+  { v: 'system', label: 'Do sistema', about: 'Acompanha o tema do aparelho, inclusive se ele trocar sozinho à noite.' },
 ];
 const MOTIONS: { v: Motion; label: string; about: string }[] = [
   { v: 'full', label: 'Completas', about: 'Constelação viva, luz de vela, GIF nas capas, cartões que inclinam e a campanha que se abre.' },
-  { v: 'calm', label: 'Discretas', about: 'Nada se mexe sozinho, nem GIF de capa. Os botões continuam respondendo ao clique.' },
-  { v: 'off', label: 'Desligadas', about: 'Tudo parado. Bom para computador lento ou para quem enjoa com movimento.' },
+  { v: 'calm', label: 'Discretas', about: 'Nada se mexe sozinho, nem GIF de capa. Os botões continuam respondendo ao toque.' },
+  { v: 'off', label: 'Desligadas', about: 'Tudo parado. Bom para aparelho lento ou para quem enjoa com movimento.' },
 ];
 
 function Choice<T extends string>({ title, options, value, set }: { title: string; options: { v: T; label: string; about: string }[]; value: T; set: (v: T) => void }) {
@@ -131,7 +132,7 @@ function Help() {
         <dl className="hs-dl">
           <dt>Campanha</dt><dd>É o caderno de uma história. Cada uma tem seus personagens, locais, mapas e sessões, separados das outras.</dd>
           <dt>Elementos e ligações</dt><dd>Crie personagens, locais, missões e o que mais precisar, e ligue uns aos outros. As ligações viram o mapa mental.</dd>
-          <dt>Constelação</dt><dd>É a sua campanha vista de longe: cada ponto é um elemento e cada linha, uma ligação. Passe o mouse para ver o nome; clique para abrir a ficha.</dd>
+          <dt>Constelação</dt><dd>É a sua campanha vista de longe: cada ponto é um elemento e cada linha, uma ligação. {isTouch() ? 'Toque num ponto para abrir a ficha.' : 'Passe o mouse para ver o nome; clique para abrir a ficha.'}</dd>
           <dt>Modo mesa</dt><dd>A tela para usar durante o jogo: a sessão de hoje, as cenas e o que revelar aos jogadores.</dd>
           <dt>Configurações de uma campanha</dt><dd>A engrenagem no cartão dela: nome, sistema, tipos de ligação e backups.</dd>
         </dl>
@@ -160,6 +161,7 @@ const TABS: { v: SettingsTab; label: string; icon: React.ReactNode }[] = [
 export function HomeSettings({ tab, setTab, close }: { tab: SettingsTab; setTab: (t: SettingsTab) => void; close: () => void }) {
   const box = useRef<HTMLDivElement>(null); const body = useRef<HTMLDivElement>(null);
   const shut = useRef(close); shut.current = close;
+  useBackLayer(true, close);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     box.current?.focus();

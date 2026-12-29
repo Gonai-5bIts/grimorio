@@ -4,6 +4,8 @@ import { motionLevel } from './theme';
 export const hasKeyboard = () => matchMedia('(hover: hover) and (pointer: fine)').matches && innerWidth > 900;
 /** Tela estreita: nos mapas, o painel lateral vira uma folha que sobe da base. */
 export const isNarrow = () => matchMedia('(max-width: 900px)').matches;
+/** O dedo é o ponteiro principal: escolhe o texto do gesto certo (tocar, e não clicar). */
+export const isTouch = () => matchMedia('(pointer: coarse)').matches;
 export const lessMotion = () => motionLevel() === 'off';
 
 /** iPhone ou iPad (o iPad se apresenta como Mac, mas tem tela de toque). */

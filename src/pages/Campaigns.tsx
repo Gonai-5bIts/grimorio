@@ -15,7 +15,7 @@ import { canUseFolder, useFolder } from '../lib/folder';
 import { plural, showDay } from '../lib/format';
 import { lastOpened, useGlances, type Glance } from '../lib/home';
 import { KINDS } from '../lib/kinds';
-import { lessMotion } from '../lib/device';
+import { lessMotion, isTouch } from '../lib/device';
 import { openCampaign, openSample } from '../lib/open-campaign';
 import { firstVisit, plantSample, sampleId } from '../lib/sample-campaign';
 import { save } from '../lib/save';
@@ -107,7 +107,7 @@ function Hero({ g, create }: { g: Glance; create: () => void }) {
       </div>
       <p className="hero-legend">
         {g.count === 0 ? 'Crie o primeiro personagem ou local e ele aparece aqui como uma estrela.'
-          : <>{plural(g.sky.stars.length, 'ponto', 'pontos')} e {plural(g.links, 'ligação', 'ligações')}{g.count > g.sky.stars.length ? `, os mais conectados de ${g.count}` : ''}. Clique num ponto para abrir a ficha.</>}
+          : <>{plural(g.sky.stars.length, 'ponto', 'pontos')} e {plural(g.links, 'ligação', 'ligações')}{g.count > g.sky.stars.length ? `, os mais conectados de ${g.count}` : ''}. {isTouch() ? 'Toque' : 'Clique'} num ponto para abrir a ficha.</>}
       </p>
     </section>
   );

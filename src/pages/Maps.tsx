@@ -16,7 +16,8 @@ import { save, saved, settled } from '../lib/save';
 import { fmtNum, plural } from '../lib/format';
 import { newStep } from '../lib/history';
 import { shrinkImage } from '../lib/image';
-import { isNarrow } from '../lib/device';
+import { isNarrow, isTouch } from '../lib/device';
+import { replaceUrl } from '../lib/layers';
 import { cleanLook, colorFor, DEFAULT_BRUSH, isFiltering, isHex, nextText, NO_FILTER, passes, pinName, pinTitle, type Brush, type PinFilter } from '../lib/pins';
 import { norm } from '../lib/search';
 import { AutoText, Btn, Empty, SelectField } from '../components/ui';
@@ -45,7 +46,7 @@ const isField = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?
 async function fetchImage(url: string): Promise<Blob> {
   let r: Response;
   try { r = await fetch(url, { referrerPolicy: 'no-referrer', credentials: 'omit' }); }
-  catch { throw new Error('Esse site não deixa baixar a imagem por aqui. Salve a imagem no computador e envie o arquivo.'); }
+  catch { throw new Error('Esse site não deixa baixar a imagem por aqui. Salve a imagem no aparelho e envie o arquivo.'); }
   if (!r.ok) throw new Error(`O site respondeu com erro ${r.status}.`);
   const b = await r.blob();
   if (!b.type.startsWith('image/')) throw new Error('O link não devolveu uma imagem.');
@@ -149,9 +150,9 @@ function MapList({ maps }: { maps: CampaignMap[] }) {
         <Empty icon={<MapIcon size={28} />} title="Nenhum mapa">
           <p className="muted atlas-empty-text">
             Envie a imagem de um mapa e marque nele locais, personagens e outros mapas (reino › cidade › taverna).
-            Se o mapa mora em outro site, guarde o link aqui e abra com um clique.
+            Se o mapa mora em outro site, guarde o link aqui e abra com um toque.
           </p>
-          <p className="tip">Também dá para arrastar uma imagem para esta tela ou colar com <kbd>Ctrl</kbd> + <kbd>V</kbd>.</p>
+          {!isTouch() && <p className="tip">Também dá para arrastar uma imagem para esta tela ou colar com <kbd>Ctrl</kbd> + <kbd>V</kbd>.</p>}
           <Btn variant="primary" icon={<Plus size={16} />} onClick={() => create()}>Criar o primeiro</Btn>
           <MapHelp />
         </Empty>
@@ -352,7 +353,7 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
     if (!p.entityId) return;
     if (a === 'ficha') { openEntity(p.entityId); return; }
     // o Voltar do navegador (e o botão no mapa mental) trazem de volta a este mesmo marcador
-    history.replaceState(null, '', href(d.campaign.id, 'mapas', m.id, { marcador: p.id }));
+    replaceUrl(href(d.campaign.id, 'mapas', m.id, { marcador: p.id }));
     go(d.campaign.id, 'mapa', null, { foco: p.entityId, de: m.id, marcador: p.id });
   };
   const createFor = async (p: MapPin) => {
@@ -408,7 +409,7 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
             <MapViewer
               ref={viewer} map={m} image={image} maps={maps} selected={selected} onSelect={(id) => { setSelected(id); if (id) { setEdit(null); setSheet(false); } }}
               editing={editingPin?.id ?? null} fresh={fresh} goTo={goTo} brush={brush} autoBrush={DEFAULT_BRUSH} onBrush={setBrush}
-              onAddPin={addPin} onMovePin={(id, x, y) => setPin(id, { x, y })} onAct={act} onSaveScale={(scale) => up({ scale })} onEsc={closeSide}
+              onAddPin={addPin} onMovePin={(id, x, y) => setPin(id, { x, y })} onAct={act} onSaveScale={(scale) => up({ scale })} onEsc={closeSide} sideOpen={!!editingPin || help || sheet}
               helpOn={help && !editingPin} onHelp={() => { if (measuring) viewer.current?.setMode('view'); setSelected(null); setSheet(false); if (help && !editingPin) closeHelp(); else { setEdit(null); setHelp(true); } }}
               onMode={(x) => { if (x !== 'pin') setQueue([]); setMeasuring(x === 'measure' && !isNarrow()); if (x === 'measure') setEdit(null); }} panel={slot} placing={queue.length ? { name: d.byId.get(queue[0])?.name ?? '…', left: queue.length - 1 } : null} onSkip={next}
               filter={filter} onFilter={setFilter} onKnown={(id, known) => setPin(id, { known })}
@@ -479,7 +480,7 @@ function NoImage({ m, onPick }: { m: CampaignMap; onPick: () => void }) {
       <button type="button" className="atlas-dropzone" onClick={onPick}>
         <ImagePlus size={30} />
         <strong>{m.links.length ? 'Ou envie a imagem para marcar locais aqui' : 'Envie a imagem do mapa'}</strong>
-        <span className="tip">Clique para escolher, arraste um arquivo ou cole com <kbd>Ctrl</kbd> + <kbd>V</kbd>.</span>
+        <span className="tip">{isTouch() ? 'Toque para escolher uma imagem ou tirar uma foto.' : <>Clique para escolher, arraste um arquivo ou cole com <kbd>Ctrl</kbd> + <kbd>V</kbd>.</>}</span>
         <span className="muted small">Fica guardada no aparelho e funciona sem internet.</span>
         {!m.links.length && <span className="muted small">Se o mapa mora em outro site, cole o link em "Links".</span>}
         {m.pins.length > 0 && <span className="small"><strong>{plural(m.pins.length, 'marcador guardado', 'marcadores guardados')}</strong> à espera de uma imagem.</span>}

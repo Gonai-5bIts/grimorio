@@ -5,6 +5,7 @@ import type { CampaignMap, Entity, Id, MapPin } from '../db/types';
 import { useCampaign } from '../lib/campaign';
 import { isNarrow } from '../lib/device';
 import { fmtNum, parseNumber, plural } from '../lib/format';
+import { useBackLayer } from '../lib/layers';
 import { isFiltering, KNOWN, NO_FILTER, passes, pinCenter, pinName, pinPx, pinTitle, type Brush, type PinFilter } from '../lib/pins';
 import { useUI } from '../lib/store';
 import { Menu } from './Menu';
@@ -48,6 +49,7 @@ interface Props {
   onKnown: (id: Id, k: MapPin['known']) => void;
   onSaveScale: (s: NonNullable<CampaignMap['scale']>) => Promise<boolean>;
   onEsc: () => void;
+  sideOpen: boolean; // tela estreita: a folha da lateral está por cima do mapa
   onHelp: () => void; helpOn: boolean;
   onList: () => void; listOn: boolean;
   onMode: (m: MapMode) => void;
@@ -232,6 +234,8 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, []);
+  // no celular tudo isso cobre o mapa, e o Voltar fecha na mesma ordem do Esc; no computador fica ao lado
+  useBackLayer(isNarrow() && (mode !== 'view' || partyOpen || !!selected || props.sideOpen), () => escRef.current());
 
   useImperativeHandle(ref, () => ({ setMode }));
 
