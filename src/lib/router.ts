@@ -9,8 +9,8 @@ export interface Route { campaignId: string | null; section: string; sub: string
 /** Endereço copiado pela metade ("100%") não pode impedir o app de abrir. */
 const decode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
 
-function parse(): Route {
-  const raw = location.hash.replace(/^#\/?/, '');
+function parse(hash = location.hash): Route {
+  const raw = hash.replace(/^#\/?/, '');
   const [path, qs = ''] = raw.split('?');
   const parts = path.split('/').filter(Boolean).map(decode);
   const query = new URLSearchParams(qs);
@@ -25,10 +25,10 @@ window.addEventListener('hashchange', () => { current = parse(); subs.forEach((f
 /** Tira o que vem depois do "?" sem criar um passo no histórico. */
 export const dropQuery = () => swap(location.hash.split('?')[0]);
 
-/** Troca o endereço sem criar um passo no histórico, e a tela acompanha. */
+/** Troca o endereço sem criar um passo no histórico, e a tela acompanha mesmo se o navegador recusar a troca. */
 export function swap(url: string) {
   replaceUrl(url);
-  current = parse(); subs.forEach((f) => f());
+  current = parse(url); subs.forEach((f) => f());
 }
 
 export const useRoute = () =>

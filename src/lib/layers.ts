@@ -20,7 +20,10 @@ let timer: ReturnType<typeof setTimeout> | undefined; let lost: ReturnType<typeo
 const depth = () => trail[cur] ?? 0;
 /** A tela atual, sem contar as camadas sobre ela. */
 const page = () => cur - depth();
-const read = (): Step | null => { const s = history.state as Step | null; return s && typeof s.i === 'number' && typeof s.n === 'number' ? s : null; };
+const whole = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 1e6;
+const read = (): Step | null => { const s = history.state as Step | null; return s && whole(s.i) && whole(s.n) && s.n <= s.i ? s : null; };
+/** O navegador pode recusar: o Safari limita quantas mudanças cabem em pouco tempo. Sem a marca, o Voltar só fica como era antes. */
+const mark = (s: Step) => { try { history.replaceState(s, ''); return true; } catch { return false; } };
 
 // rolagem de cada tela, para o Voltar devolver a pessoa ao ponto onde estava
 const tops = new Map<number, number>();
@@ -42,11 +45,12 @@ function arrive() {
   if (s && s.i === cur) return;
   const from = page(); const top = scroller?.scrollTop ?? 0;
   if (!s && location.hash === here) { // tocou no link da própria tela: o navegador troca o passo atual, não cria outro
-    history.replaceState({ i: cur, n: depth() } satisfies Step, ''); schedule(); return;
+    if (mark({ i: cur, n: depth() })) schedule(); // recusado: não insiste agora, a próxima mudança tenta de novo
+    return;
   }
   if (!s) { // endereço novo
     cur += 1; trail.length = cur; trail[cur] = 0;
-    history.replaceState({ i: cur, n: 0 } satisfies Step, '');
+    mark({ i: cur, n: 0 });
     for (const k of [...tops.keys()]) if (k >= cur) tops.delete(k);
     tops.set(from, top); keep();
     if (going !== null) after = cur;
@@ -95,15 +99,15 @@ const touch = () => { touched = true; if (stack.length > depth()) schedule(); };
 
 if (typeof history !== 'undefined' && typeof window !== 'undefined') {
   const s = read();
-  if (!s) history.replaceState({ i: 0, n: 0 } satisfies Step, '');
-  else { try { trail.push(...(JSON.parse(sessionStorage.getItem(TRAIL) ?? '[0]') as number[]).slice(1)); } catch { /* fila guardada de outro jeito */ } cur = s.i; trail[cur] = s.n; if (s.n) travel(-s.n); } // página recarregada com algo aberto: a camada não existe mais
+  if (!s) mark({ i: 0, n: 0 });
+  else { try { trail.push(...(JSON.parse(sessionStorage.getItem(TRAIL) ?? '[0]') as unknown[]).slice(1).map((n) => (whole(n) ? n : 0))); } catch { /* fila guardada de outro jeito */ } cur = s.i; trail[cur] = s.n; if (s.n) travel(-s.n); } // página recarregada com algo aberto: a camada não existe mais
   window.addEventListener('popstate', arrive); window.addEventListener('hashchange', arrive);
   keep();
   for (const e of ['pointerup', 'touchend', 'keydown']) window.addEventListener(e, touch, { capture: true, passive: true });
 }
 
 /** Troca o endereço sem criar um passo. */
-export function replaceUrl(url: string) { history.replaceState(history.state, '', url); here = location.hash; }
+export function replaceUrl(url: string) { try { history.replaceState(history.state, '', url); } catch { /* recusado: fica o endereço antigo */ } here = location.hash; }
 
 export function addLayer(close: () => unknown): Layer { const l = { close }; stack.push(l); schedule(); return l; }
 export function dropLayer(l: Layer) { const i = stack.indexOf(l); if (i >= 0) { stack.splice(i, 1); schedule(); } }

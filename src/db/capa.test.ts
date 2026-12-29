@@ -50,3 +50,10 @@ describe('capa da campanha', () => {
     expect(coverOf('c', null, [])).toBeUndefined();
   });
 });
+
+it('backup automático de campanha excluída em outra aba não vira alarme; o pedido pela pessoa avisa', async () => {
+  const c = await createCampaign('Some'); await deleteCampaign(c.id);
+  await expect(createBackup(c.id)).resolves.toBeUndefined();
+  expect(await db.backups.where('campaignId').equals(c.id).count()).toBe(0);
+  await expect(createBackup(c.id, 'Manual')).rejects.toThrow();
+});

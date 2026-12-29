@@ -102,3 +102,24 @@ it('Avançar depois de recarregar passa por cima do passo de uma camada antiga',
   hear.clear(); vi.resetModules(); await import('./layers'); await back(1); await wait();
   expect(steps[at].url).toBe('b');
 });
+
+it('navegador que recusa mexer no histórico: nada quebra nem fica tentando sem parar', async () => {
+  const h = history as unknown as { replaceState: (...a: unknown[]) => void; pushState: (...a: unknown[]) => void }; const { replaceState, pushState } = h; let tries = 0;
+  h.replaceState = h.pushState = () => { tries += 1; throw new Error('limite'); };
+  expect(() => { visit('b'); L.replaceUrl('b?q=x'); }).not.toThrow(); L.addLayer(() => {}); tap(); await settle();
+  expect(tries).toBeLessThan(10);
+  h.replaceState = replaceState; h.pushState = pushState; tap(); await settle(); expect(shape()).toBe('a b b1 @2');
+  await back(); await back(); expect(at).toBe(0);
+});
+
+it('estado estragado no histórico: o site abre e começa do zero', async () => {
+  for (const state of [{ i: NaN, n: Infinity }, { i: -4, n: -9 }, { i: 1e9, n: 0 }, { i: 1, n: 5 }, 'oi']) {
+    steps = [{ state, url: 'a' }]; at = 0; asked = false; hear.clear(); vi.resetModules(); await import('./layers');
+    expect(steps[0].state).toEqual({ i: 0, n: 0 }); expect(asked).toBe(false);
+  }
+});
+
+it('fila guardada com lixo não atrapalha o Voltar', async () => {
+  sessionStorage.setItem('grimorio:passos', '[0,"a",null,{}]'); steps = [{ state: { i: 0, n: 0 }, url: 'a' }]; at = 0; hear.clear(); vi.resetModules(); L = await import('./layers'); tap();
+  visit('b'); L.addLayer(() => {}); await settle(); expect(shape()).toBe('a b b1 @2'); await back(); await back(); expect(at).toBe(0);
+});

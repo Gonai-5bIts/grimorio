@@ -381,6 +381,7 @@ export async function signature(campaignId: Id) {
 }
 
 export async function createBackup(campaignId: Id, label = 'Automático') {
+  if (label === 'Automático' && !(await db.campaigns.get(campaignId))) return; // excluída em outra aba: não é falha de backup
   const sig = await signature(campaignId);
   const list = await db.backups.where('campaignId').equals(campaignId).sortBy('createdAt');
   if (label === 'Automático' && list.length && list[list.length - 1].sig === sig) return; // nada mudou
