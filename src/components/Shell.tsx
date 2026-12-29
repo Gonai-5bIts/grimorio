@@ -36,6 +36,10 @@ export function Shell({ children }: { children: ReactNode }) {
     window.addEventListener('keydown', onKey, true);
     return () => { window.removeEventListener('keydown', onKey, true); if (prev && document.contains(prev) && side.current?.contains(document.activeElement)) prev.focus(); };
   }, [sidebarOpen, setSidebarOpen]);
+  useEffect(() => { // girou ou alargou a tela: a lateral volta a ser uma coluna fixa
+    const wide = matchMedia('(min-width: 901px)'); const f = () => { if (wide.matches) setSidebarOpen(false); };
+    wide.addEventListener('change', f); return () => wide.removeEventListener('change', f);
+  }, [setSidebarOpen]);
   // dentro de um mapa e no mapa mental as ferramentas já ocupam a base da tela
   const tabs = route.section !== 'mapa' && !(route.section === 'mapas' && route.sub);
 

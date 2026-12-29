@@ -41,6 +41,11 @@ export function Drawer() {
   useBackLayers(drawer.length, drawerBack); // o Voltar do aparelho passa pelas fichas, uma a uma
   const places = useRef(new Map<Id, Place>());
   for (const k of [...places.current.keys()]) if (!drawer.includes(k)) places.current.delete(k);
+  const was = useRef(drawer);
+  if (was.current !== drawer) { // aberta por um link, mesmo já estando na pilha, começa no topo; só o Voltar recupera
+    if (id && drawer.length >= was.current.length && id !== was.current.at(-1)) places.current.delete(id);
+    was.current = drawer;
+  }
   if (id && !places.current.has(id)) places.current.set(id, { top: 0 });
   // foco entra na ficha ao abrir e volta ao botão/cartão de origem ao fechar
   useEffect(() => {

@@ -133,7 +133,8 @@
 .off-list { max-height: 280px; overflow-y: auto; }
 .atlas-pin-list li.is-off .pin-mini, .atlas-pin-list li.is-off .truncate { opacity: .5; }
 /* aqui nada marcado quer dizer "tudo", então o desligado não pode parecer apagado */
-.chip-btn.pick[aria-pressed='false'] { opacity: 1; background: none; }
+.chip-btn.pick[aria-pressed='false'] { background: none; color: color-mix(in srgb, var(--k) var(--kpct), var(--kmix)); border-color: color-mix(in srgb, var(--k) 30%, transparent); }
+.chip-btn.pick[aria-pressed='false']:hover { background: color-mix(in srgb, var(--k) 22%, transparent); }
 .chip-btn.pick[aria-pressed='true'] { box-shadow: inset 0 0 0 1.5px var(--k); }
 
 /* régua */
@@ -164,7 +165,7 @@
 .trip-label { font-weight: 600; color: var(--text-2); }
 .trip-total { font-size: 1rem; } .trip-total strong { font-size: 1.2rem; }
 .trip .chip-btn { --k: var(--accent); min-height: 30px; }
-.trip .chip-btn[aria-pressed='false'] { opacity: 1; background: none; }
+.trip .chip-btn[aria-pressed='false'] { background: none; color: color-mix(in srgb, var(--k) var(--kpct), var(--kmix)); border-color: color-mix(in srgb, var(--k) 30%, transparent); }
 .trip .chip-btn[aria-pressed='true'] { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .trip-legs { list-style: none; margin: 4px 0 0; padding: 0; }
 .atlas-dock .trip-legs { max-height: 142px; overflow-y: auto; }

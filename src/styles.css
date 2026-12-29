@@ -76,7 +76,7 @@
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
 html { overscroll-behavior-y: contain; } /* puxar para baixo não recarrega a página no meio da escrita */
-body:has(.modal-scrim) { overflow: hidden; }
+@media (pointer: coarse) { body:has(.modal-scrim) { overflow: hidden; } }
 body {
   margin: 0; background: var(--bg); color: var(--text);
   font: 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased;
@@ -186,6 +186,7 @@ select.input { cursor: pointer; }
 .chip-btn:hover { background: color-mix(in srgb, var(--k) 22%, transparent); }
 .chip-btn:active { transform: scale(.97); }
 .chip-btn[aria-pressed='false'] { color: var(--text-2); background: none; border-color: var(--line-2); } /* desligado, mas legível */
+.chip-btn[aria-pressed='false']:hover { background: color-mix(in srgb, var(--k) 22%, transparent); }
 .chip-btn[aria-pressed='true'] { background: color-mix(in srgb, var(--k) 26%, transparent); }
 .chip-list { display: flex; flex-wrap: wrap; gap: 6px; }
 
@@ -590,10 +591,10 @@ select.input { cursor: pointer; }
 }
 @media (max-width: 900px) {
   .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 50; transform: translateX(-100%); visibility: hidden; transition: transform .22s var(--ease), visibility 0s .22s; box-shadow: var(--shadow); padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
-  .sidebar.open { transform: none; visibility: visible; transition-delay: 0s; }
+  .sidebar.open { transform: none; visibility: visible; transition: transform .22s var(--ease); }
   .side-foot { display: block; margin-top: auto; padding: 10px 0 0; border-top: 1px solid var(--line); }
   .side-foot .btn { width: 100%; justify-content: flex-start; }
-  .theme-top { display: none; }
+  .topbar .theme-top { display: none; }
   .redo { order: -1; } .redo:disabled { display: none; } /* aparece à esquerda: o Desfazer não sai do lugar */
   .topbar .global-search { flex: 1; width: auto; } .topbar > .grow { display: none; }
   .sidebar-scrim { position: fixed; inset: 0; z-index: 49; background: color-mix(in srgb, var(--scrim) 50%, transparent); }
@@ -602,7 +603,7 @@ select.input { cursor: pointer; }
   .page { padding: 20px 16px 56px; }
   .page.sessions, .page.sessions:not(.has-editor) { display: block; height: auto; }
   .page.sessions.has-editor .sessions-list { display: none; }
-  .session-editor { overflow: visible; }
+  .session-editor { overflow: visible; } .session-editor .sheet-body { overflow: visible; overscroll-behavior: auto; } /* quem rola é a página */
   .only-sm { display: inline-flex !important; }
   .session-cols, .grid2, .create-card { grid-template-columns: 1fr; }
   .map-hint { display: none; }
@@ -612,7 +613,7 @@ select.input { cursor: pointer; }
   .has-tabs .menu-btn { display: none; }
   .tabbar {
     position: relative; flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 0 4px env(safe-area-inset-bottom);
-    background: var(--bg-2); border-top: 1px solid var(--line);
+    background: var(--bg-2); border-top: 1px solid var(--line); overflow-x: clip; /* o traço passa um pouco do ponto ao chegar no Menu */
   }
   .tabbar > * {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: 56px; min-width: 0; padding: 0;
@@ -835,7 +836,7 @@ details.panel > summary::after { content: 'mostrar'; margin-left: 10px; font-siz
   .chip-btn, .crumbs button, .tl-title, .tool-btn, .linklike { position: relative; }
   .chip-btn { min-height: 36px; padding-inline: 12px; } .chip-list:has(.chip-btn), .filter-kinds { gap: 8px; }
   .chip-btn::after, .crumbs button::after, .tl-title::after, .tool-btn::after, .linklike::after, .tag-input .tag button::after { content: ''; position: absolute; inset: -4px; }
-  .tl-title::after { inset: -9px 0; } .crumbs button::after, .linklike::after { inset: -11px -2px; }
+  .tl-title::after { inset: -7px 0; } .tool-btn::after { inset: -4px 0; } .format-tools { row-gap: 8px; } .crumbs { row-gap: 22px; } .crumbs button::after, .linklike::after { inset: -11px -2px; }
   .tool-btn, .format-tools .tool-btn { height: 36px; } .text-tools { row-gap: 8px; }
   .tag-input { gap: 8px; } .tag-input .tag { min-height: 36px; padding-right: 0; }
   .tag-input .tag button { position: relative; width: 36px; height: 34px; align-items: center; justify-content: center; }

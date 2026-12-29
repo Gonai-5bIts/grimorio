@@ -61,8 +61,8 @@ export function TimelinePage() {
       </header>
       {cats.length > 1 && (
         <div className="row gap-sm wrap" role="group" aria-label="Filtrar por categoria">
-          <button type="button" className="chip chip-btn" aria-pressed={!cat} onClick={() => setCat('')}>Todos</button>
-          {cats.map((c) => <button key={c} type="button" className="chip chip-btn" aria-pressed={cat === c} onClick={() => setCat(cat === c ? '' : c)}>{c}</button>)}
+          <button type="button" className="chip chip-btn" style={{ '--k': 'var(--accent)' } as React.CSSProperties} aria-pressed={!cat} onClick={() => setCat('')}>Todos</button>
+          {cats.map((c) => <button key={c} type="button" className="chip chip-btn" style={{ '--k': 'var(--accent)' } as React.CSSProperties} aria-pressed={cat === c} onClick={() => setCat(cat === c ? '' : c)}>{c}</button>)}
         </div>
       )}
       {all.length === 0 ? (

@@ -274,7 +274,7 @@ function MapInner() {
   const allTags = useMemo(() => [...new Set(d.entities.flatMap((e) => e.tags))].sort(), [d.entities]);
   const selRel = selEdge ? d.relationships.find((r) => r.id === selEdge) : undefined;
   // no celular estes painéis cobrem o mapa: o Voltar fecha o que estiver aberto
-  useBackLayer(isNarrow() && (!!menu || !!selRel || filtersOpen), () => { if (menu) setMenu(null); else if (selRel) setSelEdge(null); else setFiltersOpen(false); });
+  useBackLayer(isNarrow() && (!!menu || !!selRel || filtersOpen), () => { const ui = useUI.getState(); if (ui.drawer.length) ui.drawerBack(); else if (menu) setMenu(null); else if (selRel) setSelEdge(null); else setFiltersOpen(false); });
 
   return (
     <div className={`map-wrap reveal ${tidying ? 'is-tidying' : ''}`} ref={wrap} data-touch={touch || undefined}

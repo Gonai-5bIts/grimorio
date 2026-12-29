@@ -234,8 +234,15 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, []);
-  // no celular tudo isso cobre o mapa, e o Voltar fecha na mesma ordem do Esc; no computador fica ao lado
-  useBackLayer(isNarrow() && (mode !== 'view' || partyOpen || !!selected || props.sideOpen), () => escRef.current());
+  // no celular tudo isso cobre o mapa: o Voltar fecha primeiro o que está mais à frente. No computador fica ao lado
+  const cardOpen = map.pins.some((p) => p.id === selected); const partyCard = partyOpen && !!party; // o Desfazer pode ter tirado o marcador ou o grupo
+  useBackLayer(isNarrow() && (mode !== 'view' || partyCard || cardOpen || props.sideOpen), () => {
+    const ui = useUI.getState();
+    if (ui.drawer.length) ui.drawerBack(); // girou a tela com a ficha aberta: ela está na frente
+    else if (props.sideOpen) props.onEsc();
+    else if (mode === 'view' && cardOpen) onSelect(null);
+    else escRef.current();
+  });
 
   useImperativeHandle(ref, () => ({ setMode }));
 
