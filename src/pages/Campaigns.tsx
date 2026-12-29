@@ -73,7 +73,7 @@ export function CampaignsPage() {
                 </li>
               )}
             </ul>
-            <CopyStatus open={() => setSettings('dados')} />
+            <CopyStatus open={() => setSettings('dados')} other={() => { setSettings('dados'); setTimeout(() => document.getElementById('outro-aparelho')?.scrollIntoView({ block: 'start', behavior: lessMotion() ? 'auto' : 'smooth' }), 120); }} />
           </section>
         </main>
       )}
@@ -156,7 +156,7 @@ function CreateForm({ asked, close }: { asked: number; close: () => void }) {
 }
 
 /** Uma linha sobre a cópia de segurança. Quando ela falha, quem avisa é a faixa do topo. */
-function CopyStatus({ open }: { open: () => void }) {
+function CopyStatus({ open, other }: { open: () => void; other: () => void }) {
   const { status, name, at } = useFolder();
   if (status !== 'on' && status !== 'off') return null;
   return (
@@ -164,6 +164,7 @@ function CopyStatus({ open }: { open: () => void }) {
       {status === 'on' ? <FolderCheck size={16} /> : <FolderSync size={16} />}
       <span>{status === 'on' ? <>Cópia automática ligada na pasta <strong>{name}</strong>{at ? `, a última ${relTime(at)}` : ''}.</> : 'Suas campanhas existem só neste navegador.'}</span>
       <button type="button" className="linklike" onClick={open}>{status === 'on' ? 'Ver detalhes' : canUseFolder() ? 'Ligar a cópia automática' : 'Fazer uma cópia'}</button>
+      <button type="button" className="linklike" title="Os passos para levar uma campanha do computador ao celular, e trazer de volta" onClick={other}>Usar em outro aparelho</button>
     </p>
   );
 }

@@ -20,3 +20,14 @@ export function useDraft(owner: Id, field: string): [string, (v: string) => void
 export function dropDrafts(owner: Id) {
   try { for (const k of Object.keys(localStorage)) if (k.startsWith(`${PREFIX}${owner}:`)) localStorage.removeItem(k); } catch { /* sem armazenamento */ }
 }
+
+/** A campanha foi trocada por outra versão: o que estava escrito passa para a mesma sessão da versão nova. */
+export function moveDrafts(from: Id, to: Id) {
+  try {
+    for (const k of Object.keys(localStorage)) {
+      if (!k.startsWith(`${PREFIX}${from}:`)) continue;
+      const v = read(k); localStorage.removeItem(k);
+      if (v) localStorage.setItem(`${PREFIX}${to}:${k.slice(PREFIX.length + from.length + 1)}`, v);
+    }
+  } catch { /* sem armazenamento */ }
+}

@@ -9,6 +9,7 @@ import { autoCopy, loadFolder } from './lib/folder';
 import { Shell } from './components/Shell';
 import { Drawer } from './components/EntitySheet';
 import { ConfirmDialog, Toasts } from './components/Overlays';
+import { ImportChoiceDialog } from './components/ImportChoice';
 import { ImportReportDialog } from './components/ImportReport';
 import { Loading } from './components/motion';
 import { Boundary, lazyPage } from './components/Boundary';
@@ -63,6 +64,7 @@ export default function App() {
           </CampaignProvider>
         )
         : <CampaignsPage />}
+      <ImportChoiceDialog />
       <ImportReportDialog />
       <ConfirmDialog />
       <Toasts />
@@ -86,21 +88,23 @@ function Page() {
   }
 }
 
-/** Backup automático a cada 10 min com a campanha aberta e ao sair dela; cópia na pasta a cada 5 min e ao
- *  trocar de aba. Os dois ignoram quando nada mudou desde a última vez. */
+/** Backup automático ao abrir a campanha, a cada 10 min com ela aberta e ao sair (no celular, o sistema costuma
+ *  fechar a página antes dos 10 min: o da próxima abertura guarda o que ficou); cópia na pasta a cada 5 min e ao
+ *  trocar de aba. Todos ignoram quando nada mudou desde a última vez. */
 function AutoBackup() {
   const { campaign } = useCampaign();
   useEffect(() => {
     const id = campaign.id;
     localStorage.setItem('grimorio:last', id);
     const run = () => createBackup(id).catch(backupFailed);
+    const start = setTimeout(run, 1200); // depois da animação de abrir
     const t = setInterval(run, 10 * 60 * 1000);
     const copy = () => { void autoCopy(id); };
     const first = setTimeout(copy, 8000); // o que ficou por copiar ao fechar da última vez
     const t2 = setInterval(copy, 5 * 60 * 1000);
     const onHide = () => { if (document.visibilityState === 'hidden') copy(); };
     document.addEventListener('visibilitychange', onHide);
-    return () => { clearInterval(t); clearInterval(t2); clearTimeout(first); document.removeEventListener('visibilitychange', onHide); run(); copy(); };
+    return () => { clearInterval(t); clearInterval(t2); clearTimeout(first); clearTimeout(start); document.removeEventListener('visibilitychange', onHide); run(); copy(); };
   }, [campaign.id]);
   return null;
 }

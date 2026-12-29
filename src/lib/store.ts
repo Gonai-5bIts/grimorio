@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { Id } from '../db/types';
-import type { ImportReport } from '../db/io';
+import type { ImportChoice, ImportItem, ImportReport } from '../db/io';
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -26,6 +26,9 @@ interface UI {
   /** resultado da última importação, enquanto a janela dele está aberta */
   importReport: ImportReport | null;
   setImportReport: (r: ImportReport | null) => void;
+  /** o arquivo traz campanhas que já existem aqui: a janela pergunta o que fazer com cada uma */
+  importAsk: { seq: number; items: ImportItem[]; resolve: (c: ImportChoice[] | null) => void } | null;
+  askImport: (items: ImportItem[]) => Promise<ImportChoice[] | null>;
   sidebarOpen: boolean;
   setSidebarOpen: (v: boolean) => void;
 }
@@ -59,6 +62,11 @@ export const useUI = create<UI>((set, get) => ({
       set({ confirmReq: { title, message, confirmLabel, danger, resolve: (ok) => { set({ confirmReq: null }); resolve(ok); } } })),
   importReport: null,
   setImportReport: (importReport) => set({ importReport }),
+  importAsk: null,
+  askImport: (items) => new Promise((resolve) => {
+    get().importAsk?.resolve(null); // um arquivo por vez
+    set({ importAsk: { seq: ++toastSeq, items, resolve: (c) => { set({ importAsk: null }); resolve(c); } } });
+  }),
   sidebarOpen: false,
   setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
 }));

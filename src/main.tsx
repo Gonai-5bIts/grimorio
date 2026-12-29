@@ -12,9 +12,11 @@ import { Boundary } from './components/Boundary';
 import { requestPersistence } from './db/db';
 import { iosBrowser } from './lib/device';
 import { installHistory } from './lib/history';
+import { listenInstall } from './lib/install';
 import { useUI } from './lib/store';
 
 installHistory();
+listenInstall();
 requestPersistence().then((ok) => {
   localStorage.setItem('grimorio:persistente', ok ? '1' : '0'); // o lembrete de exportar fica mais insistente sem isso
   if (!ok && !localStorage.getItem('grimorio:aviso-persistencia')) {

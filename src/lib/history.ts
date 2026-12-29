@@ -216,6 +216,12 @@ export function useHistory(campaignId: Id) {
   };
 }
 
+/** O conteúdo da campanha foi trocado inteiro: os passos antigos falam de registros que não existem mais. */
+export function dropHistory(campaignId: Id) {
+  if (pending?.campaignId === campaignId) { clearTimeout(pending.timer); pending = null; }
+  stacks.delete(campaignId); notify();
+}
+
 /** Fecha o passo atual: o que vier depois (uma exclusão) se desfaz à parte do que foi digitado antes. */
 export const newStep = () => flush();
 

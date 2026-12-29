@@ -68,7 +68,7 @@ export function HoldBtn({ onConfirm, hint, ms = 900, className = '', style, ...r
   );
 }
 
-/** Botão que vira barra de progresso enquanto a tarefa roda e termina com um "feito". */
+/** Botão que vira barra de progresso enquanto a tarefa roda e termina com um "feito". Se `run` devolver `false`, volta ao normal sem dizer que fez. */
 export function ProgressBtn({ run, onDone, doneLabel = 'Pronto', children, icon, className = '', ...rest }: BtnBase & {
   run: () => Promise<unknown>; onDone?: () => void; doneLabel?: string;
 }) {
@@ -82,7 +82,7 @@ export function ProgressBtn({ run, onDone, doneLabel = 'Pronto', children, icon,
     setState('busy');
     const t = Date.now();
     try {
-      await run();
+      if ((await run()) === false) { setState('idle'); setW(undefined); return; }
       await new Promise((r) => setTimeout(r, Math.max(0, 650 - (Date.now() - t)))); // dá tempo de ver a barra
       setState('done');
       setTimeout(() => { setState('idle'); setW(undefined); onDone?.(); }, 1300);

@@ -41,6 +41,8 @@ export interface Campaign {
   cover?: CampaignCover | null; // capa na tela inicial; sem isto, o app escolhe
   party?: PartySpot | null; // onde o grupo está agora: um lugar só na campanha
   travel?: Travel; // ritmos de viagem; sem isto, os de fábrica (lib/travel.ts)
+  origin?: Id; // a campanha de onde esta veio, em outro aparelho (lib: db/lineage.ts)
+  versions?: string[]; // impressões digitais dos envios e chegadas, para saber qual cópia é a mais nova
   createdAt: number;
   updatedAt: number;
 }

@@ -9,13 +9,15 @@ import { downloadCampaign, lastExported, slug } from '../db/io';
 import { useCampaign } from '../lib/campaign';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
 import { href, go, swap, useRoute } from '../lib/router';
-import { isNarrow } from '../lib/device';
+import { iosBrowser, isNarrow } from '../lib/device';
+import { canSend } from '../lib/send';
 import { useBackLayer, useScrollMemory } from '../lib/layers';
 import { useUI } from '../lib/store';
 import { save, settled } from '../lib/save';
 import { canUseFolder, useFolder } from '../lib/folder';
 import { FolderBar } from './FolderCopy';
 import { ProgressBtn, useSlide } from './motion';
+import { SendBtn } from './SendBtn';
 
 export function Shell({ children }: { children: ReactNode }) {
   const { campaign, entities, sessions } = useCampaign();
@@ -83,7 +85,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <div className="main">
         <Topbar />
         <FolderBar />
-        <ExportReminder />
+        <ExportReminder busy={!tabs || route.section === 'mesa'} />
         <main ref={content} className="content">{children}</main>
         {tabs && <TabBar />}
       </div>
@@ -214,8 +216,9 @@ function UndoRedo() {
 
 const DAY = 86_400_000;
 /** Os dados só existem neste navegador: lembra de exportar quando houve mudanças
- *  e a última cópia é antiga (7 dias; 3 se nunca exportou). */
-function ExportReminder() {
+ *  e a última cópia é antiga (7 dias; 3 se nunca exportou). No navegador do iPhone, que apaga sozinho, vem antes.
+ *  Na tela estreita é uma linha só, e some onde a tela é toda da mesa ou do mapa (`busy`). */
+function ExportReminder({ busy }: { busy: boolean }) {
   const { campaign, entities, sessions } = useCampaign();
   const snoozeKey = `grimorio:lembrete:${campaign.id}`;
   const [snooze, setSnooze] = useState(() => Number(localStorage.getItem(snoozeKey)) || 0);
@@ -227,18 +230,19 @@ function ExportReminder() {
   const base = exported || campaign.createdAt;
   // se o navegador não garantiu guardar os dados, o lembrete vem antes
   const fragile = localStorage.getItem('grimorio:persistente') === '0';
-  const limit = (exported ? 7 : 3) * (fragile ? 0.5 : 1) * DAY;
+  const limit = iosBrowser() ? (exported ? 3 * DAY : DAY / 24) : (exported ? 7 : 3) * (fragile ? 0.5 : 1) * DAY;
   const due = Date.now() - base > limit && lastChange > exported && lastChange > campaign.createdAt && entities.length > 0 && Date.now() > snooze;
   if (!due) return null;
   const days = Math.floor((Date.now() - base) / DAY);
   return (
-    <div className="export-reminder" role="status">
+    <div className={`export-reminder is-slim ${busy ? 'is-busy' : ''}`} role="status">
       <Download size={16} />
-      <span className="grow">
+      <span className="grow slim">{exported ? `Sem cópia há ${days} dias.` : 'Ainda sem cópia.'}</span>
+      <span className="grow full">
         {exported ? `Última cópia desta campanha foi há ${days} dias.` : 'Esta campanha ainda não tem cópia fora do navegador.'}
         {' '}Se os dados do site forem limpos, ela se perde.
       </span>
-      <ProgressBtn variant="primary" size="sm" doneLabel="Exportada" run={() => downloadCampaign(campaign.id, `${slug(campaign.name)}.json`)} onDone={() => force((n) => n + 1)}>Exportar agora</ProgressBtn>
+      {canSend() ? <SendBtn c={campaign} variant="primary" size="sm" onDone={() => force((n) => n + 1)}>Guardar</SendBtn> : <ProgressBtn variant="primary" size="sm" doneLabel="Exportada" run={() => downloadCampaign(campaign.id, `${slug(campaign.name)}.json`)} onDone={() => force((n) => n + 1)}>Exportar agora</ProgressBtn>}
       {folder === 'off' && canUseFolder() && <a className="btn btn-subtle btn-sm" href={href(campaign.id, 'config')}>Copiar sozinho</a>}
       <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Lembrar daqui a 3 dias" title="Lembrar daqui a 3 dias"
         onClick={() => { const t = Date.now() + 3 * DAY; localStorage.setItem(snoozeKey, String(t)); setSnooze(t); }}><X size={15} /></button>

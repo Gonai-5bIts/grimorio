@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { AlertTriangle, ClipboardCopy, Upload, Wrench } from 'lucide-react';
-import { importFile, type ImportReport } from '../db/io';
+import { commitImport, readImport, swapBack, type ImportReport } from '../db/io';
 import type { ImportNote } from '../db/repair';
 import { useBackLayer } from '../lib/layers';
 import { go } from '../lib/router';
@@ -16,12 +16,26 @@ const totals = (r: ImportReport) => `${plural(r.entities, 'elemento', 'elementos
 /** Escolhe o arquivo, importa e abre a campanha. Se algo foi ajustado ou ficou de fora, mostra o relatório. */
 export function ImportBtn({ children }: { children: ReactNode }) {
   const file = useRef<HTMLInputElement>(null);
-  const { toast, setImportReport } = useUI();
+  const { toast, setImportReport, askImport, closeDrawer } = useUI();
   const run = async (f: File) => {
     try {
-      const { ids, report } = await importFile(await f.text());
+      const read = await readImport(await f.text());
+      if (read.items.every((x) => x.twins[0]?.relation === 'same')) {
+        toast(read.items.length === 1 ? 'Você já tem esta campanha, igualzinha. Nada mudou.' : 'Você já tem todas estas campanhas, iguaizinhas. Nada mudou.', 'info');
+        return;
+      }
+      const choices = read.items.some((x) => x.twins.length) ? await askImport(read.items) : [];
+      if (!choices) return;
+      const { ids, swapped, report } = await commitImport(read, choices);
+      if (!ids.length) return;
+      if (swapped.length) closeDrawer(); // as fichas abertas eram da versão antiga
       if (report.notes.length) setImportReport(report);
-      else toast(`${ids.length > 1 ? `${ids.length} campanhas importadas` : 'Campanha importada'}: ${totals(report)}.${report.redrawn ? ' O mapa mental foi montado a partir das ligações.' : ''}`);
+      if (swapped.length === 1 && ids.length === 1) {
+        const { id, backupId } = swapped[0];
+        toast('Trocada pela do arquivo. A de antes está nos backups dela.', 'ok', {
+          label: 'Voltar à de antes', run: () => void swapBack(id, backupId).then(() => { closeDrawer(); toast('Pronto: a campanha voltou a ser a de antes.'); }, (err) => toast(errorMessage(err, 'Não deu para voltar.'), 'error')),
+        });
+      } else if (!report.notes.length) toast(`${ids.length > 1 ? `${ids.length} campanhas importadas` : 'Campanha importada'}: ${totals(report)}.${report.redrawn ? ' O mapa mental foi montado a partir das ligações.' : ''}`);
       if (ids.length === 1) go(ids[0], 'visao');
     } catch (err) { toast(errorMessage(err, 'Falha ao importar.'), 'error'); }
   };

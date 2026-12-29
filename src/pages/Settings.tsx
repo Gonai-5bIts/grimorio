@@ -11,6 +11,8 @@ import { createBackup, downloadAll, downloadCampaign, restoreBackup, slug } from
 import { AiGuideBtn, HoldBtn, ProgressBtn } from '../components/motion';
 import { FolderPanel } from '../components/FolderCopy';
 import { ImportBtn } from '../components/ImportReport';
+import { SendBtn } from '../components/SendBtn';
+import { canSend } from '../lib/send';
 import { go } from '../lib/router';
 import { AutoText, Btn } from '../components/ui';
 
@@ -77,9 +79,10 @@ export function SettingsPage() {
 
       <section className="panel">
         <h2>Exportar e importar</h2>
-        <p className="muted small">O arquivo JSON contém tudo (inclusive imagens). Importar sempre cria uma campanha nova: nada é sobrescrito. Para uma IA editar esta campanha, mande o arquivo exportado (as instruções já vão dentro). Para criar uma do zero, cole o guia na conversa com ela.</p>
+        <p className="muted small">O arquivo JSON contém tudo (inclusive imagens). {canSend() && 'Enviar manda esse arquivo por WhatsApp, Drive ou e-mail, para abrir em outro aparelho. '}Importar cria uma campanha nova; se você já tiver a do arquivo, pergunta antes de trocar. Para uma IA editar esta campanha, mande o arquivo exportado (as instruções já vão dentro). Para criar uma do zero, cole o guia na conversa com ela.</p>
         <div className="row gap wrap">
-          <ProgressBtn variant="primary" icon={<Download size={16} />} doneLabel="Exportada" run={() => downloadCampaign(campaign.id, `${slug(campaign.name)}.json`)}>Exportar esta campanha</ProgressBtn>
+          {canSend() && <SendBtn c={campaign} variant="primary">Enviar campanha</SendBtn>}
+          <ProgressBtn variant={canSend() ? 'subtle' : 'primary'} icon={<Download size={16} />} doneLabel="Exportada" run={() => downloadCampaign(campaign.id, `${slug(campaign.name)}.json`)}>Exportar esta campanha</ProgressBtn>
           <ProgressBtn icon={<HardDrive size={16} />} doneLabel="Backup baixado" run={downloadAll}>Backup de todas as campanhas</ProgressBtn>
           <ImportBtn>Importar arquivo</ImportBtn>
           <AiGuideBtn />
@@ -93,7 +96,7 @@ export function SettingsPage() {
           <h2>Backups automáticos</h2>
           <ProgressBtn size="sm" icon={<Save size={14} />} doneLabel="Criado" run={() => createBackup(campaign.id, 'Manual')}>Criar agora</ProgressBtn>
         </div>
-        <p className="muted small">Feitos a cada 10 minutos com a campanha aberta, ao sair dela e antes de cada exclusão (guarda os 10 últimos). Ficam neste navegador: servem para voltar atrás, não para o caso de os dados dele serem apagados.</p>
+        <p className="muted small">Feitos ao abrir a campanha, a cada 10 minutos com ela aberta, ao sair e antes de cada exclusão ou troca por um arquivo (guarda os 10 últimos). Ficam neste navegador: servem para voltar atrás, não para o caso de os dados dele serem apagados.</p>
         {backups?.length ? (
           <ul className="backup-list">
             {backups.map((b) => (

@@ -664,6 +664,7 @@ select.input { cursor: pointer; }
   border-radius: var(--radius); animation: rise .2s var(--ease);
 }
 .export-reminder > svg { color: var(--accent); flex: none; }
+.export-reminder .slim { display: none; }
 .how summary { cursor: pointer; width: fit-content; padding: 6px 0; font-size: .88rem; color: var(--accent); }
 .how dl { margin: 4px 0 0; font-size: .88rem; max-width: 70ch; }
 .how dt { font-weight: 600; margin-top: 10px; }
@@ -712,7 +713,9 @@ details.panel > summary::after { content: 'mostrar'; margin-left: 10px; font-siz
 .quick-hit { all: unset; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; min-width: 0; }
 .quick-hit:hover { background: var(--surface-2); }
 .quick-hit:focus-visible { outline: 2px solid var(--accent); }
-@media (max-width: 640px) { .export-reminder { margin: 10px 12px 0; flex-wrap: wrap; } .export-reminder > .grow { flex-basis: calc(100% - 40px); } .table-cols { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .export-reminder { margin: 10px 12px 0; flex-wrap: wrap; } .export-reminder > .grow { flex-basis: calc(100% - 40px); }
+  .is-slim { margin-top: 6px; padding: 2px 2px 2px 12px; gap: 8px; flex-wrap: nowrap; } .is-slim > .grow { flex-basis: 0; } .is-slim .full, .is-slim > a, .is-slim.is-busy { display: none; } .is-slim .slim { display: block; }
+  .table-cols { grid-template-columns: 1fr; } }
 
 /* ---------- impressão da ficha ---------- */
 @media print {

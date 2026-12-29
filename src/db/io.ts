@@ -5,9 +5,11 @@ import {
   type MindTree, type MindTreeNode, type Relationship, type Session,
 } from './types';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
-import { withoutHistory } from '../lib/history';
+import { dropHistory, withoutHistory } from '../lib/history';
+import { dropDrafts, moveDrafts } from '../lib/draft';
+import { addVersion, cleanVersions, compare, coreOf, isUid, layoutOf, sameCampaign, type Print, type Relation } from './lineage';
 import { secretsOf } from '../lib/links';
-import { isQuotaError } from '../lib/save';
+import { errorMessage, isQuotaError, settled } from '../lib/save';
 import { localDay } from '../lib/format';
 import { aiGuide } from '../lib/ai-guide';
 import { parseLoose } from '../lib/loose-json';
@@ -41,7 +43,12 @@ export async function exportCampaign(campaignId: Id): Promise<CampaignExport> {
 
 /** O arquivo que a pessoa baixa: a campanha e, no começo, o guia de leitura e o mapa mental em árvore. */
 export async function exportReadable(campaignId: Id) {
-  const { format, version, exportedAt, ...data } = await exportCampaign(campaignId);
+  const raw = await exportCampaign(campaignId);
+  // anota esta versão aqui e no arquivo: quando ele voltar, dá para saber qual dos dois é o mais novo
+  raw.campaign = { ...raw.campaign, origin: raw.campaign.origin ?? campaignId, versions: addVersion(raw.campaign.versions, coreOf(validateExport(raw))) };
+  const { origin, versions } = raw.campaign;
+  await withoutHistory(() => db.campaigns.update(campaignId, { origin, versions })).catch(console.error); // sem espaço para anotar: o arquivo sai mesmo assim
+  const { format, version, exportedAt, ...data } = raw;
   const types = new Map(data.campaign.relationTypes.map((t) => [t.id, t.label]));
   return {
     format, version, exportedAt, guiaParaIA: aiGuide(),
@@ -205,6 +212,7 @@ export function validateExport(input: unknown): CampaignExport {
       .map((t: Record<string, any>) => ({ id: t.id, label: str(t.label, 'relacionado a'), color: color(t.color) })),
     ...(cleanStyles(c.pinStyles, uid).length ? { pinStyles: cleanStyles(c.pinStyles, uid) } : {}),
     ...(party ? { party } : {}), ...(travel ? { travel } : {}),
+    ...(isUid(c.origin) ? { origin: c.origin } : {}), ...(cleanVersions(c.versions).length ? { versions: cleanVersions(c.versions) } : {}),
     ...(cover ? { cover } : {}), ...(cover?.kind === 'image' ? { coverImage } : {}),
     createdAt: num(c.createdAt, now), updatedAt: num(c.updatedAt, now),
   };
@@ -262,10 +270,11 @@ function prepareMindMap(data: CampaignExport): { data: CampaignExport; redrawn: 
   return { data: { ...data, relationships, entities: data.entities.map((e) => (pos.has(e.id) ? { ...e, pos: pos.get(e.id)! } : e)) }, redrawn };
 }
 
-async function importCampaignRaw(data: CampaignExport, nameSuffix: string): Promise<Id> {
+/** `into`: em vez de criar outra, troca o conteúdo desta. `sig` é a assinatura dela quando o backup foi feito. */
+async function importCampaignRaw(data: CampaignExport, nameSuffix: string, into?: { id: Id; sig: string }): Promise<Id> {
   const map = new Map<Id, Id>();
   const m = (id: Id | null | undefined) => (id ? map.get(id) ?? null : null);
-  const campaignId = uid();
+  const campaignId = into?.id ?? uid();
   data.entities.forEach((e) => map.set(e.id, uid()));
   // tipos de conexão têm mapa próprio: num arquivo de fora, um tipo e um elemento podem ter o mesmo id
   const typeIds = new Map<Id, Id>();
@@ -308,11 +317,18 @@ async function importCampaignRaw(data: CampaignExport, nameSuffix: string): Prom
   }));
 
   const { coverImage, ...campaign } = data.campaign;
+  const origin = campaign.origin ?? (isUid(campaign.id) ? campaign.id : undefined);
+  let old: Session[] = [];
   if (coverImage) images.push({ id: campaignId, campaignId, data: coverImage, updatedAt: Date.now() });
   const cover = campaign.cover && { ...campaign.cover, ...(campaign.cover.mapId ? { mapId: mapIds.get(campaign.cover.mapId)! } : {}), at: Date.now() };
   await db.transaction('rw', [db.campaigns, db.entities, db.images, db.relationships, db.sessions, db.maps, db.mapImages], async () => {
-    await db.campaigns.add({
-      ...campaign, ...(cover ? { cover } : {}), id: campaignId, relationTypes: relTypes,
+    if (into) {
+      if ((await signature(campaignId)) !== into.sig) throw new Error('A campanha mudou enquanto era trocada (em outra aba, talvez). Nada foi trocado: tente de novo.');
+      old = await db.sessions.where('campaignId').equals(campaignId).toArray();
+      for (const t of [db.entities, db.images, db.relationships, db.sessions, db.maps, db.mapImages]) await t.where('campaignId').equals(campaignId).delete();
+    }
+    await db.campaigns.put({
+      ...campaign, ...(origin ? { origin } : {}), versions: addVersion(campaign.versions, coreOf(data)), ...(cover ? { cover } : {}), id: campaignId, relationTypes: relTypes,
       ...(data.campaign.party ? { party: { ...data.campaign.party, mapId: mapIds.get(data.campaign.party.mapId)! } } : {}),
       name: data.campaign.name + nameSuffix, updatedAt: Date.now(),
     });
@@ -323,6 +339,13 @@ async function importCampaignRaw(data: CampaignExport, nameSuffix: string): Prom
     await db.maps.bulkAdd(maps);
     await db.mapImages.bulkAdd(mapImages);
   });
+  if (into) {
+    dropHistory(campaignId);
+    for (const s of old) {
+      const next = sessions.find((x) => x.createdAt === s.createdAt && x.number === s.number);
+      if (next) moveDrafts(s.id, next.id); else dropDrafts(s.id);
+    }
+  }
   return campaignId;
 }
 
@@ -332,9 +355,29 @@ const MAX_IMPORT_CHARS = 500 * 1024 * 1024;
 /** O que entrou, o que foi ajustado e o que ficou de fora. */
 export interface ImportReport { campaigns: number; entities: number; relationships: number; sessions: number; redrawn: number; notes: ImportNote[] }
 
-/** Aceita um arquivo de campanha ou um backup completo (lista). Retorna os ids criados, em quantas
- *  campanhas o mapa mental foi montado na hora e o relatório do que foi ajustado ou ficou de fora. */
-export async function importFile(text: string): Promise<{ ids: Id[]; redrawn: number; report: ImportReport }> {
+/** Uma campanha daqui que é a mesma do arquivo. */
+export interface Twin { id: Id; name: string; updatedAt: number; entities: number; sessions: number; relation: Relation }
+export interface ImportItem { data: CampaignExport; redrawn: boolean; twins: Twin[] }
+export interface ReadImport { items: ImportItem[]; notes: ImportNote[] }
+/** O que fazer com cada campanha do arquivo: criar outra, trocar uma daqui, ou não trazer. */
+export type ImportChoice = { how: 'new' } | { how: 'swap'; id: Id } | { how: 'skip' };
+
+const printOf = (d: CampaignExport): Print => ({ core: coreOf(d), layout: layoutOf(d), versions: d.campaign.versions ?? [] });
+const ORDER: Relation[] = ['same', 'layout', 'newer', 'older', 'both'];
+async function twinsOf(data: CampaignExport): Promise<Twin[]> {
+  const found = (await db.campaigns.toArray()).filter((c) => sameCampaign(c, data.campaign));
+  if (!found.length) return [];
+  await settled(); // o que ainda estava sendo digitado conta na comparação
+  const file = printOf(data); const out: Twin[] = [];
+  for (const c of found) {
+    const here = validateExport(await exportCampaign(c.id));
+    out.push({ id: c.id, name: c.name, updatedAt: c.updatedAt, entities: here.entities.length, sessions: here.sessions.length, relation: compare(file, printOf(here)) });
+  }
+  return out.sort((a, b) => ORDER.indexOf(a.relation) - ORDER.indexOf(b.relation) || b.updatedAt - a.updatedAt);
+}
+
+/** Lê e confere o arquivo (uma campanha ou um backup completo) sem gravar nada, e acha as que já existem aqui. */
+export async function readImport(text: string): Promise<ReadImport> {
   if (text.length > MAX_IMPORT_CHARS) throw new Error('Arquivo grande demais (limite de 500 MB).');
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch { parsed = parseLoose(text); }
@@ -352,11 +395,50 @@ export async function importFile(text: string): Promise<{ ids: Id[]; redrawn: nu
   let ready: ReturnType<typeof read>[];
   try { ready = list.map(read); } // confere tudo antes de gravar qualquer coisa
   catch (err) { throw err instanceof RangeError ? new Error('O arquivo tem partes aninhadas demais, umas dentro das outras: ele parece corrompido.') : err; }
-  const ids: Id[] = [];
-  for (const r of ready) ids.push(await withoutHistory(() => importCampaignRaw(r.data, '')));
+  const items: ImportItem[] = [];
+  for (const r of ready) items.push({ ...r, twins: await twinsOf(r.data) });
+  return { items, notes };
+}
+
+/** Grava o que foi lido. Trocar guarda antes um backup da campanha daqui; se algo falhar, ela fica como estava. */
+export async function commitImport({ items, notes }: ReadImport, choices: ImportChoice[] = []) {
+  const ids: Id[] = []; const swapped: { id: Id; backupId: Id }[] = []; const ready: ImportItem[] = [];
+  for (const [i, r] of items.entries()) {
+    const c = choices[i] ?? { how: 'new' };
+    if (c.how === 'skip') continue;
+    try {
+      // duas do arquivo trocando a mesma daqui: a segunda apagaria a primeira, então entra como nova
+      if (c.how === 'swap' && !swapped.some((s) => s.id === c.id)) { swapped.push(await swapCampaign(c.id, r.data)); ids.push(c.id); }
+      else ids.push(await withoutHistory(() => importCampaignRaw(r.data, '')));
+      ready.push(r);
+    } catch (err) {
+      if (!ids.length) throw err;
+      throw new Error(`Só ${ids.length} de ${items.length} campanhas entraram. Parou em "${r.data.campaign.name}": ${errorMessage(err, 'falha ao gravar.')}`);
+    }
+  }
+  try { markExported(ids); } catch { /* sem onde anotar */ } // ela acabou de sair de um arquivo: o lembrete de cópia conta a partir de agora
   const sum = (f: (d: CampaignExport) => number) => ready.reduce((s, r) => s + f(r.data), 0);
   const redrawn = ready.filter((r) => r.redrawn).length;
-  return { ids, redrawn, report: { campaigns: ids.length, entities: sum((d) => d.entities.length), relationships: sum((d) => d.relationships.length), sessions: sum((d) => d.sessions.length), redrawn, notes } };
+  return { ids, swapped, redrawn, report: { campaigns: ids.length, entities: sum((d) => d.entities.length), relationships: sum((d) => d.relationships.length), sessions: sum((d) => d.sessions.length), redrawn, notes } as ImportReport };
+}
+
+/** Importa tudo como campanhas novas, sem perguntar. */
+export const importFile = async (text: string) => commitImport(await readImport(text));
+
+/** Troca o conteúdo de uma campanha pelo do arquivo. O endereço, os backups e a cópia em pasta dela continuam valendo. */
+async function swapCampaign(id: Id, data: CampaignExport): Promise<{ id: Id; backupId: Id }> {
+  await settled(); // o que ainda estava sendo digitado entra no backup
+  if (!(await db.campaigns.get(id))) throw new Error('A campanha que seria trocada não existe mais aqui.');
+  const { sig, backupId } = await makeBackup(id, SWAP_LABEL);
+  await withoutHistory(() => importCampaignRaw(data, '', { id, sig }));
+  return { id, backupId };
+}
+
+/** Volta, no mesmo lugar, à campanha como estava num backup. O que havia agora também vira backup. */
+export async function swapBack(id: Id, backupId: Id) {
+  const b = await db.backups.get(backupId);
+  if (!b) throw new Error('Backup não encontrado.');
+  await swapCampaign(id, validateExport(JSON.parse(b.data)));
 }
 
 // ---------- Backups automáticos (dentro do IndexedDB) ----------
@@ -380,7 +462,17 @@ export async function signature(campaignId: Id) {
   return [c?.updatedAt, ents.length, max(ents), imgs.length, max(imgs), rels.length, max(rels), sess.length, max(sess), maps.length, max(maps), mimgs.length, max(mimgs), Math.round(pos)].join('|');
 }
 
-export async function createBackup(campaignId: Id, label = 'Automático') {
+const SWAP_LABEL = 'Antes de trocar pelo arquivo';
+let line: Promise<unknown> = Promise.resolve();
+/** Um de cada vez: dois ao mesmo tempo não veriam um ao outro e gravariam em dobro. */
+export function createBackup(campaignId: Id, label = 'Automático'): Promise<unknown> {
+  const p = line.then(() => backupNow(campaignId, label));
+  line = p.catch(() => {});
+  return p;
+}
+const makeBackup = async (campaignId: Id, label: string) => (await createBackup(campaignId, label)) as { sig: string; backupId: Id };
+
+async function backupNow(campaignId: Id, label: string) {
   if (label === 'Automático' && !(await db.campaigns.get(campaignId))) return; // excluída em outra aba: não é falha de backup
   const sig = await signature(campaignId);
   const list = await db.backups.where('campaignId').equals(campaignId).sortBy('createdAt');
@@ -401,12 +493,13 @@ export async function createBackup(campaignId: Id, label = 'Automático') {
     if (!saved) throw err;
   }
   await pruneBackups(campaignId);
+  return { sig, backupId: backup.id };
 }
 
-/** Os que os automáticos não podem expulsar: o último feito à mão e o último antes de uma exclusão. */
+/** Os que os automáticos não podem expulsar: o último feito à mão, o último antes de uma exclusão e o último antes de uma troca. */
 function pinnedBackups(list: Backup[]): Set<Id> {
   const newest = (ok: (b: Backup) => boolean) => list.filter(ok).reduce<Backup | null>((m, b) => (!m || b.createdAt >= m.createdAt ? b : m), null);
-  const pins = [newest((b) => b.label === 'Manual'), newest((b) => b.label.startsWith('Antes de excluir'))];
+  const pins = [newest((b) => b.label === 'Manual'), newest((b) => b.label.startsWith('Antes de excluir')), newest((b) => b.label === SWAP_LABEL)];
   return new Set(pins.filter((b) => !!b).map((b) => b!.id));
 }
 

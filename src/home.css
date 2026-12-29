@@ -170,3 +170,20 @@
   .home-top { flex-wrap: wrap; }
   .home-search { order: 5; width: 100%; } .home-search .global-search { width: 100%; }
 }
+
+@media (max-width: 1099px) { body:has(.modal-scrim) .toasts { top: 10px; bottom: auto; } } /* embaixo, o aviso cobriria os botões da janela */
+
+/* importar uma campanha que já existe aqui */
+.modal.imp { width: min(560px, 100%); max-height: calc(100dvh - 40px); outline: none; } .modal.imp h2 svg { color: var(--accent); flex: none; }
+.imp-item { display: flex; flex-direction: column; gap: 10px; } .imp-item + .imp-item { border-top: 1px solid var(--line); padding-top: 18px; }
+.imp-item h3 { overflow-wrap: anywhere; }
+.imp-dates { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; } .imp-dates dt { font-weight: 600; } .imp-dates dd { margin: 0; color: var(--text-2); overflow-wrap: anywhere; }
+.modal .imp-verdict { padding: 10px 12px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--text); }
+.modal .imp-verdict.is-older, .modal .imp-verdict.is-both { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.imp-opts { display: flex; flex-direction: column; gap: 8px; }
+.imp-opt { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 10px; min-height: 44px; padding: 9px 12px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); cursor: pointer; transition: border-color .18s, background .18s; }
+.imp-opt:hover { background: var(--surface-2); } .imp-opt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.imp-opt:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; } .imp-opt:has(:disabled) { opacity: .55; cursor: not-allowed; }
+.imp-opt input { accent-color: var(--accent); margin: 0; } .imp-opt > span { display: flex; flex-direction: column; gap: 1px; min-width: 0; } .imp-opt strong { font-weight: 600; font-size: .94rem; }
+.imp-opt > svg { color: var(--muted); transition: color .18s, scale .25s var(--ease); } .imp-opt.on > svg { color: var(--accent); scale: 1.12; }
+.inline-icon { display: inline; vertical-align: -2px; }
