@@ -27,7 +27,7 @@ export function SessionsPage() {
   const { campaign, sessions } = useCampaign();
   const { sub } = useRoute();
   const current = sub ? sessions.find((s) => s.id === sub) : undefined;
-  const create = async () => { const s = await save(() => createSession(campaign.id)); if (s) go(campaign.id, 'sessoes', s.id); };
+  const create = async () => { const s = await save(() => createSession(campaign.id), true); if (s) go(campaign.id, 'sessoes', s.id); };
   const sorted = [...sessions].sort((a, b) => b.number - a.number);
 
   return (
@@ -69,7 +69,7 @@ export function SessionsPage() {
 
 function SessionEditor({ s }: { s: Session }) {
   const d = useCampaign();
-  const { openEntity, toast } = useUI();
+  const openEntity = useUI((x) => x.openEntity); const toast = useUI((x) => x.toast); // só as funções: assinar tudo redesenharia a sessão a cada letra
   const [linking, setLinking] = useState(false);
   const up = (patch: Patch<Session>) => saved(() => updateSession(s.id, patch));
   const suggest = useLinkSuggest();

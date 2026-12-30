@@ -54,7 +54,7 @@ export function sessionSecrets(entities: Entity[], s: Session) {
 /** Segredos à mão durante a sessão: os dos elementos em cena (donos ou pistas) e os já revelados nela. */
 export function SessionSecrets({ s, veiled, openAll }: { s: Session; veiled?: boolean; openAll?: boolean }) {
   const d = useCampaign();
-  const { openEntity, toast } = useUI();
+  const openEntity = useUI((x) => x.openEntity); const toast = useUI((x) => x.toast);
   const { here, revealed } = sessionSecrets(d.entities, s);
   const reveal = async (r: Row) => {
     await setSecret(r.owner, r.x.id, { revealed: true, revealedIn: s.id });

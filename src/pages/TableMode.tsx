@@ -41,7 +41,7 @@ export function TableModePage() {
   const d = useCampaign();
   const route = useRoute();
   const s = pickSession(d.sessions, route.query.get('s'));
-  const create = async () => { const n = await save(() => createSession(d.campaign.id)); if (n) go(d.campaign.id, 'mesa', null, { s: n.id }); };
+  const create = async () => { const n = await save(() => createSession(d.campaign.id), true); if (n) go(d.campaign.id, 'mesa', null, { s: n.id }); };
 
   if (!s) {
     return (
@@ -92,7 +92,20 @@ function Table({ s }: { s: Session }) {
   // sem nada escrito, a Consulta já oferece quem costuma ser procurado
   const handy = useMemo(() => (narrow ? d.entities.filter((e) => e.favorite || e.kind === 'character').sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.updatedAt - a.updatedAt).slice(0, 8) : []), [narrow, d.entities]);
   const found = q.trim() ? hits.flatMap((h) => h.entity ?? []) : handy;
-  const logLines = s.notes.split('\n').filter((l) => l.trim());
+  // guardados prontos: com registro e roteiro longos, refazer tudo a cada letra ou troca de aba travaria a tela
+  const logLines = useMemo(() => s.notes.split('\n').filter((l) => l.trim()), [s.notes]);
+  const logList = useMemo(() => <ul className="live-log">{[...logLines].reverse().map((l, i) => <li key={logLines.length - i}><Markdown text={l.replace(/^- /, '')} resolve={resolve} open={(e) => openEntity(e.id, true)} /></li>)}</ul>, [logLines, resolve, openEntity]);
+  const prepText = useMemo(() => <Markdown text={s.prep} resolve={resolve} open={(e) => openEntity(e.id, true)} />, [s.prep, resolve, openEntity]);
+  const plan = useMemo(() => s.items.map((i) => {
+    const st = STATUS[i.status]; const I = st.icon;
+    return (
+      <li key={i.id} className={`check-item st-${i.status}`}>
+        <button type="button" className="status-btn" onClick={() => void saved(() => updateSession(s.id, (c) => ({ items: c.items.map((x) => (x.id === i.id ? { ...x, status: st.next } : x)) })))}
+          aria-label={`${i.text || 'Item'}: ${st.label}. Mudar`} title={`${st.label}: ${isTouch() ? 'toque' : 'clique'} para mudar`}><I size={15} /><span>{st.label}</span></button>
+        <span className="grow check-text">{i.text || <em className="muted">sem descrição</em>}</span>
+      </li>
+    );
+  }), [s.items, s.id]);
 
   // se a gravação falhar, o texto volta para o campo, junto do que já tiver sido escrito depois
   const typed = useRef({ log, item: newItem }); typed.current = { log, item: newItem };
@@ -163,16 +176,7 @@ function Table({ s }: { s: Session }) {
             <h2>Roteiro</h2>
             {s.items.length === 0 && <p className="muted small">Sem objetivos ou eventos planejados.</p>}
             <ul className="checklist">
-              {s.items.map((i) => {
-                const st = STATUS[i.status]; const I = st.icon;
-                return (
-                  <li key={i.id} className={`check-item st-${i.status}`}>
-                    <button type="button" className="status-btn" onClick={() => up((c) => ({ items: c.items.map((x) => (x.id === i.id ? { ...x, status: st.next } : x)) }))}
-                      aria-label={`${i.text || 'Item'}: ${st.label}. Mudar`} title={`${st.label}: ${isTouch() ? 'toque' : 'clique'} para mudar`}><I size={15} /><span>{st.label}</span></button>
-                    <span className="grow check-text">{i.text || <em className="muted">sem descrição</em>}</span>
-                  </li>
-                );
-              })}
+              {plan}
             </ul>
             <form className="row gap-sm" onSubmit={(e) => { e.preventDefault(); addItem(); }}>
               <input className="input grow" value={newItem} onChange={(e) => setNewItem(e.target.value)} placeholder="Algo que surgiu na mesa…" aria-label="Novo item do roteiro" />
@@ -189,11 +193,11 @@ function Table({ s }: { s: Session }) {
             {kept && log.trim() && <p className="muted small">Você escreveu isto e ainda não registrou. O texto fica guardado neste aparelho até enviar.</p>}
             {logLines.length === 0
               ? <p className="muted small">{isTouch() ? 'Escreva e toque em enviar.' : <>Escreva e aperte <kbd>Enter</kbd>.</>} Cada linha vai para as anotações da sessão, com a hora.</p>
-              : <ul className="live-log">{[...logLines].reverse().map((l, i) => <li key={logLines.length - i}><Markdown text={l.replace(/^- /, '')} resolve={resolve} open={(e) => openEntity(e.id, true)} /></li>)}</ul>}
+              : logList}
           </section>
 
           {s.prep.trim() && (
-            <details className="panel" hidden={off('roteiro')}><summary><h2>Preparação</h2></summary><Markdown text={s.prep} resolve={resolve} open={(e) => openEntity(e.id, true)} /></details>
+            <details className="panel" hidden={off('roteiro')}><summary><h2>Preparação</h2></summary>{prepText}</details>
           )}
           {narrow && tab === 'roteiro' && (s.status === 'planned'
             ? <Btn icon={<Flag size={16} />} onClick={finish} title="Marca a sessão como jogada e abre o resumo">Encerrar sessão</Btn>

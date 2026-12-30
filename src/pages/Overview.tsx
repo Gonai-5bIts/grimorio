@@ -18,10 +18,10 @@ export function Overview() {
   const openEntity = useUI((s) => s.openEntity);
 
   const quick = async (kind: EntityKind) => {
-    const e = await save(() => createEntity(campaign.id, kind));
+    const e = await save(() => createEntity(campaign.id, kind), true);
     if (e) openEntity(e.id);
   };
-  const newSession = async () => { const s = await save(() => createSession(campaign.id)); if (s) go(campaign.id, 'sessoes', s.id); };
+  const newSession = async () => { const s = await save(() => createSession(campaign.id), true); if (s) go(campaign.id, 'sessoes', s.id); };
   const narrow = useNarrow(640);
   const [whole, setWhole] = useState(false);
   const recent = [...entities].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, narrow ? 4 : 8);

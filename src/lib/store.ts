@@ -48,7 +48,7 @@ export const useUI = create<UI>((set, get) => ({
   drawerBack: () => set((s) => ({ drawer: s.drawer.slice(0, -1) })),
   closeDrawer: () => set({ drawer: [] }),
   saveState: 'idle',
-  setSaveState: (saveState) => set({ saveState }),
+  setSaveState: (saveState) => set((s) => (s.saveState === saveState ? s : { saveState })), // sem mudança, ninguém é avisado: roda a cada letra digitada
   restored: 0,
   markRestored: () => set((s) => ({ restored: s.restored + 1 })),
   toasts: [],

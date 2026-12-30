@@ -49,7 +49,7 @@ export function TimelinePage() {
         if (x.fields.order !== order) await updateEntity(x.id, (c) => ({ fields: { ...c.fields, order } }));
       }
       return createEntity(d.campaign.id, 'event', { fields: { order: String((all.length + 1) * 10) } });
-    });
+    }, true);
     if (e) openEntity(e.id, true);
   };
 

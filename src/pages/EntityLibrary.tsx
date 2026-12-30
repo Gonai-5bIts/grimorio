@@ -43,7 +43,7 @@ export function EntityLibrary({ kind }: { kind: EntityKind }) {
   const { shown, more } = useIncremental(items, `${kind}|${dq}|${cat}|${tag}|${fav}|${sort}|${view}`);
 
   const create = async () => {
-    const e = await save(() => createEntity(d.campaign.id, kind, cat ? { category: cat } : {}));
+    const e = await save(() => createEntity(d.campaign.id, kind, cat ? { category: cat } : {}), true);
     if (e) openEntity(e.id, true);
   };
   const connCount = (e: Entity) => connectionsOf(e.id, d).length;

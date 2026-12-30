@@ -17,9 +17,13 @@ export function errorMessage(err: unknown, fallback = 'Falha ao salvar.'): strin
 // Toda gravação passa por aqui: mostra "Salvando…/Salvo" e trata erros.
 let inflight = 0;
 const running = new Set<Promise<unknown>>();
-export function save<T>(fn: () => Promise<T>): Promise<T | undefined> {
+let creating = false;
+/** Com `once` (botões que criam algo), o segundo toque de um toque duplo não cria outro: vale até gravar e mais um instante. */
+export function save<T>(fn: () => Promise<T>, once = false): Promise<T | undefined> {
+  if (once && creating) return Promise.resolve(undefined);
+  if (once) creating = true;
   const p = write(fn); // nunca rejeita: em erro avisa e devolve undefined
-  running.add(p); void p.finally(() => running.delete(p));
+  running.add(p); void p.finally(() => { running.delete(p); if (once) setTimeout(() => { creating = false; }, 400); });
   return p;
 }
 /** Como `save`, mas diz se gravou mesmo: use antes de avisar que deu certo. */

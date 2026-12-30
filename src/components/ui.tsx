@@ -62,6 +62,24 @@ export function Avatar({ e, size = 40 }: { e: Pick<Entity, 'kind' | 'image' | 'n
   );
 }
 
+// Altura automática em lote: medir campo por campo refaz o desenho da página inteira a cada um (300 itens = segundos).
+const toFit = new Set<HTMLElement>();
+const fit = (el: HTMLElement) => { if (!toFit.size) queueMicrotask(fitAll); toFit.add(el); };
+function fitAll() {
+  const els = [...toFit].filter((el) => el.isConnected); toFit.clear();
+  const held = els.map((el) => el.parentElement!.offsetHeight);
+  // a moldura segura a altura enquanto se mede: a página não encolhe, a rolagem não pula e a barra de rolagem não some
+  els.forEach((el, i) => { el.parentElement!.style.minHeight = `${held[i]}px`; el.style.height = 'auto'; });
+  const tall = els.map((el) => el.scrollHeight);
+  els.forEach((el, i) => { el.style.height = `${Math.min(tall[i] + 2, 640)}px`; el.parentElement!.style.minHeight = ''; });
+}
+// mudou de largura (girou o aparelho, apareceu a barra de rolagem): as linhas quebram em outro lugar
+const widths = new WeakMap<Element, number>();
+let sizes: ResizeObserver | undefined; // um só para todos: assim as mudanças chegam juntas
+const watchWidth = () => (sizes ??= new ResizeObserver((all) => {
+  for (const { target } of all) { const el = target as HTMLElement; const w = el.offsetWidth; if (w && w !== widths.get(el)) { widths.set(el, w); fit(el); } }
+}));
+
 /** Campo de texto com salvamento automático (debounce + ao sair do campo).
  *  Com `suggest`, o botão "Citar ficha" (ou digitar "[[") abre a lista de elementos para criar um link.
  *  Com `format`, aparecem também os botões de título, lista, negrito, itálico e citação.
@@ -79,12 +97,25 @@ export function AutoText({
   const latest = useRef(value);
   const id = useId();
   const restored = useUI((s) => s.restored);
-  useEffect(() => { if (!focused.current) setV(value); latest.current = value; }, [value, restored]);
+  const own = useRef<{ text: string; sent: boolean } | null>(null); // digitado aqui e ainda não confirmado pelo banco
+  useEffect(() => {
+    latest.current = value;
+    const o = own.current;
+    if (o && o.text !== value && (!o.sent || useUI.getState().saveState === 'error')) return; // ainda vai gravar, ou a gravação falhou: o texto fica na tela
+    own.current = null;
+    if (!focused.current) setV(value);
+  }, [value, restored]);
   const [sug, setSug] = useState<{ start: number; end: number; items: string[]; active: number } | null>(null);
   const selAfter = useRef<[number, number] | null>(null);
   const byButton = useRef(0); // quantos caracteres o botão pôs ("[[" e às vezes um espaço): se a pessoa desistir, eles saem
   const el = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
-  const commitLater = (nv: string) => debounced(saveKey, () => { if (nv !== latest.current) onCommit(nv); });
+  const commitLater = (nv: string) => {
+    own.current = { text: nv, sent: false };
+    debounced(saveKey, () => {
+      if (nv === latest.current) { own.current = null; return; }
+      own.current = { text: nv, sent: true }; onCommit(nv);
+    });
+  };
   const look = (text: string, caret: number) => {
     const p = suggest ? pendingLink(text, caret) : null;
     const items = p ? suggest!(p.query).slice(0, 6) : [];
@@ -157,7 +188,8 @@ export function AutoText({
     },
     onBlur: () => {
       focused.current = false; drop();
-      if (fallback && !v.trim()) { setV(fallback); commitLater(fallback); }
+      const t = own.current ? v : latest.current; // nada daqui esperando: mostra o que está gravado, que outra aba pode ter mudado
+      if (fallback && !t.trim()) { setV(fallback); commitLater(fallback); } else if (!own.current) setV(t);
     },
     onChange: (ev: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       if (wrap && (ev.nativeEvent as InputEvent).inputType === 'insertLineBreak') { el.current?.blur(); return; } // teclado do celular: o Enter chega como texto
@@ -177,12 +209,10 @@ export function AutoText({
   const ta = el; const area = multiline || wrap;
   useEffect(() => { // altura automática
     const el = ta.current; if (!el || type) return;
-    const fit = () => { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight + 2, 640)}px`; };
-    fit();
+    fit(el);
     if (!area) return;
-    let w = el.offsetWidth; // mudou de largura (girou o aparelho, apareceu a barra de rolagem): as linhas quebram em outro lugar
-    const ro = new ResizeObserver(() => { if (el.offsetWidth && el.offsetWidth !== w) { w = el.offsetWidth; fit(); } }); ro.observe(el);
-    return () => ro.disconnect();
+    const ro = watchWidth(); ro.observe(el); // avisa também ao começar: a largura inicial entra por aí, sem medir campo por campo
+    return () => ro.unobserve(el);
   }, [v, area, type]);
   return (
     <div className={`field ${className}`}>
