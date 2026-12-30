@@ -67,7 +67,7 @@ export function AskDelete({ c, close }: { c: Campaign; close: () => void }) {
         <p className="muted small">O backup é um arquivo no seu aparelho. Para ter a campanha de volta, use Importar. Se o navegador perguntar onde salvar e você cancelar, o arquivo não é guardado, mas a campanha é excluída mesmo assim.</p>
         {c.id === sampleId() && <p className="muted small">Esta é a campanha de exemplo. Sem as suas mudanças, ela pode voltar por Configurações, aba Ajuda.</p>}
         <label className="check"><input type="checkbox" checked={never} disabled={busy} onChange={(e) => setNever(e.target.checked)} /> Não perguntar novamente</label>
-        {never && <p className="muted small">Das próximas vezes, segurar a lixeira exclui direto e repete o que você escolher agora. Dá para mudar em Configurações, na aba Seus dados.</p>}
+        {never && <p className="muted small">Das próximas vezes, segurar Excluir (a lixeira) apaga direto e repete o que você escolher agora. Dá para mudar em Configurações, na aba Seus dados.</p>}
         <div className="del-actions">
           <Btn variant="primary" icon={<Download size={16} />} disabled={busy} onClick={() => void run('backup')}>Guardar backup e excluir</Btn>
           <HoldBtn variant="danger" icon={<Trash2 size={16} />} disabled={busy} hint="Segure para excluir sem backup. Não dá para desfazer." onConfirm={() => run('direct')}>Segure: excluir sem backup</HoldBtn>

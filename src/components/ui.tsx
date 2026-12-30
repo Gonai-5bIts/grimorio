@@ -5,6 +5,7 @@ import { Bold, Heading, ImagePlus, Italic, Link2, List, Quote, Trash2, X } from 
 import type { Entity, EntityKind } from '../db/types';
 import { KINDS } from '../lib/kinds';
 import { debounced } from '../lib/save';
+import { isTouch } from '../lib/device';
 import { shrinkImage } from '../lib/image';
 import { useUI } from '../lib/store';
 import { pendingLink } from '../lib/links';
@@ -128,8 +129,10 @@ export function AutoText({
     const nl = lines.map((l) => (on ? l.slice(m.length) : m + l.replace(/^(#{1,3} |- |> )/, ''))).join('\n');
     put(v.slice(0, a) + nl + v.slice(b), a + nl.length);
   };
-  const change = (raw: string, caret: number) => {
-    const nv = wrap ? raw.replace(/\s*\n\s*/g, ' ') : raw; // colado com quebras: vira uma linha só
+  const change = (raw: string, at: number) => {
+    const line = (t: string) => (wrap ? t.replace(/\s*\n\s*/g, ' ') : t); // colado com quebras: vira uma linha só
+    const nv = line(raw); const caret = nv === raw ? at : line(raw.slice(0, at)).length;
+    if (nv !== raw) selAfter.current = [caret, caret];
     setV(nv); commitLater(nv); look(nv, caret);
   };
   const pick = (name: string) => {
@@ -161,7 +164,7 @@ export function AutoText({
       change(ev.target.value, ev.target.selectionStart ?? ev.target.value.length);
     },
     onKeyDown: (ev: React.KeyboardEvent) => {
-      if (wrap && !sug && ev.key === 'Enter' && !ev.nativeEvent.isComposing) { ev.preventDefault(); el.current?.blur(); return; }
+      if (wrap && !sug && ev.key === 'Enter' && !ev.nativeEvent.isComposing) { ev.preventDefault(); if (isTouch()) el.current?.blur(); return; } // no celular fecha o teclado; no computador o foco fica, para o Tab seguir daqui
       if (!sug) return;
       const n = sug.items.length;
       if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {

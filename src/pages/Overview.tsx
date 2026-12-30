@@ -137,7 +137,7 @@ export function Overview() {
                 </button></li>
               ))}
             </ul>
-          ) : <p className="muted small">Marque elementos com a estrela para fixá-los aqui.</p>}
+          ) : <p className="muted small">Favorite uma ficha (a estrela{narrow && ', nos três pontos dela'}) para fixá-la aqui.</p>}
         </section>
 
         <SecretsPanel />

@@ -9,8 +9,9 @@ export function Menu({ icon, label, showLabel, variant = 'ghost', size = 'sm', r
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null); const pop = useRef<HTMLDivElement>(null);
 
-  const close = () => setOpen(false);
-  useBackLayer(open, close);
+  useBackLayer(open, () => setOpen(false));
+  // o item some junto com o menu: o foco volta ao botão antes, para a janela que abrir saber a quem devolvê-lo
+  const close = () => { box.current?.querySelector('button')?.focus({ preventScroll: true }); setOpen(false); };
   useEffect(() => {
     if (!open) return;
     const out = (e: PointerEvent) => { const t = e.target as Element; if (!box.current?.contains(t) && !t.closest('.modal-scrim')) setOpen(false); };

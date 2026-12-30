@@ -103,7 +103,7 @@ function Hero({ g, create }: { g: Glance; create: () => void }) {
           <Btn icon={<Swords size={16} />} title="A tela para usar durante o jogo: sessão, cenas e segredos a revelar" onClick={(e) => openCampaign(e.currentTarget, c.id, 'mesa')}>Modo mesa</Btn>
           {sample && <Btn variant="ghost" icon={<Plus size={16} />} title="Começa uma campanha sua, em branco" onClick={create}>Criar a minha</Btn>}
         </div>
-        {sample && <p className="hero-sample">É um exemplo: mexa sem medo. Para tirar daqui, use a lixeira no cartão dele. Para ter de volta, Configurações, aba Ajuda.</p>}
+        {sample && <p className="hero-sample">É um exemplo: mexa sem medo. Para tirar daqui, use Excluir no cartão dele (a lixeira; no celular, dentro dos três pontos). Para ter de volta, Configurações, aba Ajuda.</p>}
       </div>
       <p className="hero-legend">
         {g.count === 0 ? 'Crie o primeiro personagem ou local e ele aparece aqui como uma estrela.'

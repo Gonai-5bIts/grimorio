@@ -15,12 +15,13 @@ export function useWake(onRefuse: () => void): [boolean, (v: boolean) => void] {
     const ask = async () => {
       if (asking || document.visibilityState !== 'visible' || (lock && !lock.released)) return;
       asking = true;
+      const tapped = navigator.userActivation?.isActive ?? true; // sem um toque antes, o iPhone pode recusar o primeiro pedido: não é problema do aparelho
       try {
         const got = await navigator.wakeLock.request('screen');
         if (alive) lock = got; else void got.release().catch(() => {}); // saiu do Modo mesa enquanto o aparelho respondia
       } catch {
         // saiu do app no meio do pedido não é recusa
-        if (alive && !told && document.visibilityState === 'visible') { told = true; refuse.current(); }
+        if (alive && tapped && !told && document.visibilityState === 'visible') { told = true; refuse.current(); }
       } finally { asking = false; }
     };
     void ask();

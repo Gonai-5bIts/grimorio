@@ -88,7 +88,7 @@ function Table({ s }: { s: Session }) {
   };
   const [awake, setAwake] = useWake(() => toast('O aparelho não deixou manter a tela acesa agora, talvez pela bateria fraca. Tento de novo quando você tocar na tela.', 'info'));
   const toggleAwake = () => { setAwake(!awake); toast(awake ? 'A tela volta a apagar no tempo normal do aparelho.' : 'A tela fica acesa enquanto o Modo mesa estiver aberto. Gasta mais bateria.', 'info'); };
-  const wakeable = canWake() && (narrow || isTouch());
+  const wakeable = canWake() && (narrow || isTouch() || awake); // ligado, há sempre onde desligar
   // sem nada escrito, a Consulta já oferece quem costuma ser procurado
   const handy = useMemo(() => (narrow ? d.entities.filter((e) => e.favorite || e.kind === 'character').sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.updatedAt - a.updatedAt).slice(0, 8) : []), [narrow, d.entities]);
   const found = q.trim() ? hits.flatMap((h) => h.entity ?? []) : handy;
@@ -156,9 +156,10 @@ function Table({ s }: { s: Session }) {
         </div></>
       )}
 
-      <div className="table-cols">
+      {/* na tela larga, a parte em uso vira a aba da vez: estreitar ou girar não esconde o campo onde a pessoa escreve */}
+      <div className="table-cols" onFocusCapture={(ev) => { const t = !narrow && (ev.target as HTMLElement).closest<HTMLElement>('[data-tab]')?.dataset.tab; if (t) setTab(t as Tab); }}>
         <div className="stack">
-          <section className="panel" hidden={off('roteiro')}>
+          <section className="panel" data-tab="roteiro" hidden={off('roteiro')}>
             <h2>Roteiro</h2>
             {s.items.length === 0 && <p className="muted small">Sem objetivos ou eventos planejados.</p>}
             <ul className="checklist">
@@ -179,7 +180,7 @@ function Table({ s }: { s: Session }) {
             </form>
           </section>
 
-          <section className="panel" hidden={off('registro')}>
+          <section className="panel" data-tab="registro" hidden={off('registro')}>
             <h2>Registro ao vivo</h2>
             <form className="row gap-sm" onSubmit={(e) => { e.preventDefault(); addLog(); }}>
               <input className="input grow" value={log} onChange={(e) => setLog(e.target.value)} placeholder="O que acabou de acontecer?" aria-label="Registrar acontecimento" autoFocus={hasKeyboard()} />
@@ -200,7 +201,7 @@ function Table({ s }: { s: Session }) {
         </div>
 
         <div className="stack">
-          <section className="panel" hidden={off('cena')}>
+          <section className="panel" data-tab="cena" hidden={off('cena')}>
             <div className="row gap-sm"><h2 className="grow">Em cena</h2>
               {anyVeil && <Btn size="sm" variant="ghost" icon={secrets ? <EyeOff size={14} /> : <Eye size={14} />} aria-pressed={secrets} onClick={() => setSecrets(!secrets)}>{secrets ? 'Cobrir segredos' : 'Descobrir segredos'}</Btn>}
             </div>
@@ -224,7 +225,7 @@ function Table({ s }: { s: Session }) {
             <SessionSecrets s={s} veiled openAll={secrets} />
           </section>
 
-          <section className="panel" hidden={off('consulta')}>
+          <section className="panel" data-tab="consulta" hidden={off('consulta')}>
             <h2>Consulta rápida</h2>
             <div className="field icon-field">
               <SearchIcon size={15} aria-hidden />

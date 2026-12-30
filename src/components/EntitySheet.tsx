@@ -164,9 +164,10 @@ function EntitySheet({ e, place, canBack, onBack, onClose }: { e: Entity; place:
           aria-label={reading || narrow ? undefined : 'Ler'} onClick={() => { flushPending(`${e.id}:`); setReading(!reading); if (narrow && body.current) body.current.scrollTop = 0; }}>{reading ? 'Editar' : narrow ? 'Ler' : null}</Btn>
         {narrow ? (
           <Menu icon={<Ellipsis size={18} />} label="Mais opções da ficha" className="end-menu">
-            {() => <>
+            {(close) => <>
               <Btn variant="ghost" className={e.favorite ? 'fav-on' : ''} icon={<FavStar on={e.favorite} />} onClick={() => up({ favorite: !e.favorite })} aria-pressed={e.favorite}>{e.favorite ? 'Tirar dos favoritos' : 'Favoritar'}</Btn>
               <Btn variant="ghost" icon={<Network size={16} />} onClick={toMind}>Ver no mapa mental</Btn>
+              <Btn variant="ghost" className="hide-sm" icon={<Printer size={16} />} onClick={() => { close(); setTimeout(() => window.print(), 60); }}>Imprimir ou salvar em PDF</Btn>
               <HoldBtn variant="ghost" className="danger-text" icon={<Trash2 size={16} />} onConfirm={remove} hint={removeHint}>Segure para excluir</HoldBtn>
             </>}
           </Menu>

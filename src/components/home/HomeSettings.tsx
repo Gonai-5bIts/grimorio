@@ -81,9 +81,9 @@ function Storage() {
 }
 
 const DELETES: { v: DeleteChoice; label: string; about: string }[] = [
-  { v: 'ask', label: 'Perguntar', about: 'Clicar na lixeira abre uma pergunta: guardar um backup ou excluir direto.' },
-  { v: 'backup', label: 'Com backup', about: 'Sem pergunta: segurar a lixeira baixa um backup e exclui.' },
-  { v: 'direct', label: 'Sem backup', about: 'Sem pergunta: segurar a lixeira exclui direto. Não dá para desfazer.' },
+  { v: 'ask', label: 'Perguntar', about: 'Excluir, no cartão da campanha, abre uma pergunta: guardar um backup ou excluir direto.' },
+  { v: 'backup', label: 'Com backup', about: 'Sem pergunta: segurar Excluir baixa um backup e exclui.' },
+  { v: 'direct', label: 'Sem backup', about: 'Sem pergunta: segurar Excluir apaga direto. Não dá para desfazer.' },
 ];
 
 function Data() {
@@ -121,7 +121,7 @@ function Help() {
           <dt>Elementos e ligações</dt><dd>Crie personagens, locais, missões e o que mais precisar, e ligue uns aos outros. As ligações viram o mapa mental.</dd>
           <dt>Constelação</dt><dd>É a sua campanha vista de longe: cada ponto é um elemento e cada linha, uma ligação. {isTouch() ? 'Toque num ponto para abrir a ficha.' : 'Passe o mouse para ver o nome; clique para abrir a ficha.'}</dd>
           <dt>Modo mesa</dt><dd>A tela para usar durante o jogo: a sessão de hoje, as cenas e o que revelar aos jogadores.</dd>
-          <dt>Configurações de uma campanha</dt><dd>A engrenagem no cartão dela: nome, sistema, tipos de ligação e backups.</dd>
+          <dt>Configurações de uma campanha</dt><dd>No cartão dela, a engrenagem (no celular, dentro dos três pontos): nome, sistema, tipos de ligação e backups.</dd>
         </dl>
       </section>
       <section className="hs-row">
