@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, X, Trash2, Lock, Printer, Plus, Link2, Network, Eye, Pencil, ChevronRight, CalendarDays, EyeOff, Quote, KeyRound, Search as SearchIcon, BookOpen, ArrowLeftRight,
+  ArrowLeft, X, Trash2, Lock, Printer, Plus, Link2, Network, Eye, Pencil, ChevronRight, CalendarDays, EyeOff, Quote, KeyRound, Search as SearchIcon, BookOpen, ArrowLeftRight, Ellipsis,
 } from 'lucide-react';
 import type { Entity, EntityKind, Id, SecretItem } from '../db/types';
 import { useCampaign, connectionsOf, ancestry, useLinkSuggest, useResolve, type Connection } from '../lib/campaign';
@@ -12,7 +12,11 @@ import { openSession } from '../lib/open-session';
 import { useBackLayers } from '../lib/layers';
 import { relinked, short } from '../lib/format';
 import { removeWithUndo } from '../lib/removal';
+import { isNarrow } from '../lib/device';
+import { useNarrow } from '../lib/narrow';
+import { isBlank } from '../lib/blank';
 import { trapTab } from './Overlays';
+import { Menu } from './Menu';
 import {
   createEntity, createRelationship, deleteEntity, deleteRelationship, renameLinks, updateEntity, uid, type Patch,
 } from '../db/repo';
@@ -87,9 +91,10 @@ function EntitySheet({ e, place, canBack, onBack, onClose }: { e: Entity; place:
   const up = (patch: Patch<Entity>) => save(() => updateEntity(e.id, patch));
   const [preview, setPreview] = useState(e.kind === 'note' && !!e.content);
   const [showSecret, setShowSecret] = useState(true);
-  // no modo mesa a ficha abre para ler; nos outros lugares, para editar
+  // no Modo mesa e na tela estreita a ficha abre para ler; no computador, para editar. Vazia ou recém-criada, sempre para preencher
   const route = useRoute();
-  const [reading, setReading] = useState(place.reading ?? (route.section === 'mesa' && !e.name.endsWith('sem nome')));
+  const [reading, setReading] = useState(place.reading ?? (!e.name.endsWith('sem nome') && (isNarrow() ? !isBlank(e) : route.section === 'mesa')));
+  const narrow = useNarrow();
   place.reading = reading;
   const body = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -146,6 +151,9 @@ function EntitySheet({ e, place, canBack, onBack, onClose }: { e: Entity; place:
     toast(`"${e.name}" excluído. Recuperável em Configurações › Backups.`, 'info');
   };
 
+  const removeHint = `Segure para excluir "${e.name}". ${conns.some((c) => c.source === 'rel') ? 'As conexões e as referências' : 'As referências'} somem junto; um backup é feito antes.`;
+  const toMind = () => { onClose(); go(e.campaignId, 'mapa', null, { foco: e.id, ...(route.section === 'mapas' && route.sub ? { de: route.sub } : {}) }); };
+
   return (
     <div className="sheet" style={{ '--k': def.color } as React.CSSProperties}>
       <header className="sheet-top">
@@ -153,14 +161,23 @@ function EntitySheet({ e, place, canBack, onBack, onClose }: { e: Entity; place:
         <KindChip kind={e.kind} />
         <span className="grow" />
         <Btn variant={reading ? 'subtle' : 'ghost'} icon={reading ? <Pencil size={15} /> : <BookOpen size={16} />} title={reading ? 'Editar a ficha' : 'Ver só o que está preenchido'}
-          aria-label={reading ? undefined : 'Ler'} onClick={() => { flushPending(`${e.id}:`); setReading(!reading); }}>{reading ? 'Editar' : null}</Btn>
+          aria-label={reading || narrow ? undefined : 'Ler'} onClick={() => { flushPending(`${e.id}:`); setReading(!reading); if (narrow && body.current) body.current.scrollTop = 0; }}>{reading ? 'Editar' : narrow ? 'Ler' : null}</Btn>
+        {narrow ? (
+          <Menu icon={<Ellipsis size={18} />} label="Mais opções da ficha" className="end-menu">
+            {() => <>
+              <Btn variant="ghost" className={e.favorite ? 'fav-on' : ''} icon={<FavStar on={e.favorite} />} onClick={() => up({ favorite: !e.favorite })} aria-pressed={e.favorite}>{e.favorite ? 'Tirar dos favoritos' : 'Favoritar'}</Btn>
+              <Btn variant="ghost" icon={<Network size={16} />} onClick={toMind}>Ver no mapa mental</Btn>
+              <HoldBtn variant="ghost" className="danger-text" icon={<Trash2 size={16} />} onConfirm={remove} hint={removeHint}>Segure para excluir</HoldBtn>
+            </>}
+          </Menu>
+        ) : <>
         {!reading && <Btn variant="ghost" className={e.favorite ? 'fav-on' : ''} icon={<FavStar on={e.favorite} />}
           onClick={() => up({ favorite: !e.favorite })} aria-pressed={e.favorite} aria-label="Favorito" title={e.favorite ? 'Remover dos favoritos' : 'Favoritar'} />}
-        <Btn variant="ghost" icon={<Network size={16} />} title="Ver no mapa mental" aria-label="Ver no mapa mental"
-          onClick={() => { onClose(); go(e.campaignId, 'mapa', null, { foco: e.id, ...(route.section === 'mapas' && route.sub ? { de: route.sub } : {}) }); }} />
+        <Btn variant="ghost" icon={<Network size={16} />} title="Ver no mapa mental" aria-label="Ver no mapa mental" onClick={toMind} />
         <Btn variant="ghost" className="hide-sm" icon={<Printer size={16} />} onClick={() => window.print()} aria-label="Imprimir ou salvar em PDF" title="Imprimir / PDF (os segredos só saem se estiverem visíveis)" />
         {!reading && <HoldBtn variant="ghost" icon={<Trash2 size={16} />} onConfirm={remove} aria-label="Excluir (segure)" title="Excluir"
-          hint={`Segure para excluir "${e.name}". ${conns.some((c) => c.source === 'rel') ? 'As conexões e as referências' : 'As referências'} somem junto; um backup é feito antes.`} />}
+          hint={removeHint} />}
+        </>}
         <Btn variant="ghost" icon={<X size={16} />} onClick={onClose} aria-label="Fechar" title="Fechar (Esc)" />
       </header>
 
@@ -178,7 +195,7 @@ function EntitySheet({ e, place, canBack, onBack, onClose }: { e: Entity; place:
         <div className="sheet-head">
           {e.kind !== 'note' && <ImagePicker e={e} onChange={(image) => (image ? up({ image }) : void removeWithUndo(e.campaignId, 'Imagem removida.', () => updateEntity(e.id, { image })))} onError={(m) => toast(m, 'error')} />}
           <div className="grow">
-            <AutoText value={e.name} saveKey={`${e.id}:name`} onCommit={commitName}
+            <AutoText wrap value={e.name} saveKey={`${e.id}:name`} onCommit={commitName}
               inputClass="title-input" placeholder="Nome" fallback="Sem nome" autoFocus={e.name.endsWith('sem nome')} />
             <CategoryInput e={e} onCommit={(category) => up({ category })} />
           </div>
@@ -352,8 +369,8 @@ function SecretList({ e, up, suggest }: { e: Entity; up: (p: Patch<Entity>) => v
           const low = !x.revealed && clues.length < CLUES_GOAL;
           return (
             <li key={x.id} className={`secret-item ${x.revealed ? 'is-revealed' : ''}`}>
-              <div className="row gap">
-                <AutoText value={x.text} saveKey={`${e.id}:sec:${x.id}`} onCommit={(text) => set(x.id, { text })} className="grow"
+              <div className="row gap secret-line">
+                <AutoText wrap value={x.text} saveKey={`${e.id}:sec:${x.id}`} onCommit={(text) => set(x.id, { text })} className="grow"
                   placeholder="Ex.: Lira é irmã do capitão" ariaLabel="Texto do segredo" suggest={suggest} autoFocus={!x.text} />
                 <Btn size="sm" variant={x.revealed ? 'subtle' : 'ghost'} icon={x.revealed ? <Eye size={14} /> : <EyeOff size={14} />} aria-pressed={x.revealed}
                   onClick={() => set(x.id, { revealed: !x.revealed, revealedIn: !x.revealed ? lastPlayed?.id ?? null : null })}
@@ -420,7 +437,7 @@ function CustomFields({ e, up }: { e: Entity; up: (p: Patch<Entity>) => void }) 
       {e.customFields.map((f) => (
         <div key={f.id} className={`custom-field ${f.secret ? 'is-secret' : ''}`}>
           <AutoText value={f.label} saveKey={`${e.id}:cf:${f.id}:l`} onCommit={(label) => set(f.id, { label })} inputClass="cf-label" />
-          <AutoText value={f.value} saveKey={`${e.id}:cf:${f.id}:v`} onCommit={(value) => set(f.id, { value })} className="grow" placeholder="Valor" />
+          <AutoText wrap value={f.value} saveKey={`${e.id}:cf:${f.id}:v`} onCommit={(value) => set(f.id, { value })} className="grow" placeholder="Valor" />
           <Btn size="sm" variant="ghost" icon={<Lock size={14} />} aria-pressed={!!f.secret} title={f.secret ? 'Secreto (só o mestre)' : 'Marcar como secreto'}
             aria-label="Alternar segredo" onClick={() => set(f.id, { secret: !f.secret })} className={f.secret ? 'on' : ''} />
           <Btn size="sm" variant="ghost" icon={<X size={14} />} aria-label="Remover campo" title="Remover campo"

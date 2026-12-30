@@ -3,11 +3,12 @@ import { useBackLayer } from '../lib/layers';
 import { Btn } from './ui';
 
 /** Menu que nasce do botão. Fecha com Esc (e devolve o foco), clique fora ou quando um item chama `close`. */
-export function Menu({ icon, label, showLabel, className = '', children }: {
-  icon: ReactNode; label: string; showLabel?: boolean; className?: string; children: (close: () => void) => ReactNode;
+export function Menu({ icon, label, showLabel, variant = 'ghost', size = 'sm', reveal, className = '', children }: {
+  icon: ReactNode; label: string; showLabel?: boolean; variant?: 'ghost' | 'primary'; size?: 'sm' | 'md'; /** rola a página até o menu caber na tela */ reveal?: boolean; className?: string; children: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null); const pop = useRef<HTMLDivElement>(null);
+
   const close = () => setOpen(false);
   useBackLayer(open, close);
   useEffect(() => {
@@ -22,10 +23,10 @@ export function Menu({ icon, label, showLabel, className = '', children }: {
   }, [open]);
   return (
     <div className={`menu ${className}`} ref={box}>
-      <Btn size="sm" variant="ghost" icon={icon} aria-expanded={open} aria-label={showLabel ? undefined : label} title={showLabel ? undefined : label} onClick={() => setOpen(!open)}>
+      <Btn size={size} variant={variant} icon={icon} aria-expanded={open} aria-label={showLabel ? undefined : label} title={showLabel ? undefined : label} onClick={() => setOpen(!open)}>
         {showLabel ? label : null}
       </Btn>
-      {open && <div className="menu-pop" role="group" aria-label={label}>{children(close)}</div>}
+      {open && <div ref={pop} onAnimationEnd={() => { if (reveal) pop.current?.scrollIntoView({ block: 'nearest' }); }} className="menu-pop" role="group" aria-label={label}>{children(close)}</div>}
     </div>
   );
 }

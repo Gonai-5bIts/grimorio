@@ -64,11 +64,12 @@ export function Avatar({ e, size = 40 }: { e: Pick<Entity, 'kind' | 'image' | 'n
 /** Campo de texto com salvamento automático (debounce + ao sair do campo).
  *  Com `suggest`, o botão "Citar ficha" (ou digitar "[[") abre a lista de elementos para criar um link.
  *  Com `format`, aparecem também os botões de título, lista, negrito, itálico e citação.
+ *  Com `wrap`, é um campo de uma linha que cresce para mostrar o texto todo; Enter termina a edição.
  *  Com `fallback`, sair do campo vazio põe esse texto (nome obrigatório). */
 export function AutoText({
-  value, onCommit, saveKey, multiline, label, placeholder, className = '', rows = 3, autoFocus, inputClass = '', suggest, format, ariaLabel, list, fallback, type,
+  value, onCommit, saveKey, multiline, wrap, label, placeholder, className = '', rows = 3, autoFocus, inputClass = '', suggest, format, ariaLabel, list, fallback, type,
 }: {
-  value: string; onCommit: (v: string) => void; saveKey: string; multiline?: boolean; label?: string;
+  value: string; onCommit: (v: string) => void; saveKey: string; multiline?: boolean; wrap?: boolean; label?: string;
   placeholder?: string; className?: string; rows?: number; autoFocus?: boolean; inputClass?: string;
   suggest?: (q: string) => string[]; format?: boolean; ariaLabel?: string; list?: string; fallback?: string; type?: 'date';
 }) {
@@ -113,7 +114,7 @@ export function AutoText({
     byButton.current = 0; setSug(null);
   };
   /** Negrito e itálico abraçam o trecho; título, lista e citação valem para as linhas escolhidas. Clicar de novo tira. */
-  const wrap = (m: string) => {
+  const around = (m: string) => {
     const t = el.current; if (!t) return;
     const [a, b] = [t.selectionStart ?? 0, t.selectionEnd ?? 0]; const s = v.slice(a, b); const n = m.length;
     if (s && v.slice(a - n, a) === m && v.slice(b, b + n) === m) { put(v.slice(0, a - n) + s + v.slice(b + n), a - n, b - n); return; }
@@ -127,7 +128,10 @@ export function AutoText({
     const nl = lines.map((l) => (on ? l.slice(m.length) : m + l.replace(/^(#{1,3} |- |> )/, ''))).join('\n');
     put(v.slice(0, a) + nl + v.slice(b), a + nl.length);
   };
-  const change = (nv: string, caret: number) => { setV(nv); commitLater(nv); look(nv, caret); };
+  const change = (raw: string, caret: number) => {
+    const nv = wrap ? raw.replace(/\s*\n\s*/g, ' ') : raw; // colado com quebras: vira uma linha só
+    setV(nv); commitLater(nv); look(nv, caret);
+  };
   const pick = (name: string) => {
     if (!sug) return;
     const rest = v.slice(sug.end);
@@ -143,7 +147,7 @@ export function AutoText({
   const listing = !!sug;
   useEffect(() => { if (listing) document.getElementById(listId)?.scrollIntoView({ block: 'nearest' }); }, [listing, listId]); // perto do fim da tela a lista ficaria cortada
   const common = {
-    id, value: v, placeholder, autoFocus, className: `input ${inputClass}`, 'aria-label': ariaLabel,
+    id, value: v, placeholder, autoFocus, className: `input ${wrap ? 'wrap-input' : ''} ${inputClass}`, 'aria-label': ariaLabel,
     onFocus: (ev: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       focused.current = true;
       if (autoFocus) ev.target.select(); // nome provisório: digitar já substitui
@@ -152,8 +156,12 @@ export function AutoText({
       focused.current = false; drop();
       if (fallback && !v.trim()) { setV(fallback); commitLater(fallback); }
     },
-    onChange: (ev: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => change(ev.target.value, ev.target.selectionStart ?? ev.target.value.length),
+    onChange: (ev: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (wrap && (ev.nativeEvent as InputEvent).inputType === 'insertLineBreak') { el.current?.blur(); return; } // teclado do celular: o Enter chega como texto
+      change(ev.target.value, ev.target.selectionStart ?? ev.target.value.length);
+    },
     onKeyDown: (ev: React.KeyboardEvent) => {
+      if (wrap && !sug && ev.key === 'Enter' && !ev.nativeEvent.isComposing) { ev.preventDefault(); el.current?.blur(); return; }
       if (!sug) return;
       const n = sug.items.length;
       if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
@@ -163,19 +171,24 @@ export function AutoText({
     },
     ...(suggest ? { 'aria-autocomplete': 'list' as const, 'aria-controls': sug ? listId : undefined, 'aria-activedescendant': sug ? `${listId}-${sug.active}` : undefined } : {}),
   };
-  const ta = el;
+  const ta = el; const area = multiline || wrap;
   useEffect(() => { // altura automática
     const el = ta.current; if (!el || type) return;
-    el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight + 2, 640)}px`;
-  }, [v, multiline, type]);
+    const fit = () => { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight + 2, 640)}px`; };
+    fit();
+    if (!area) return;
+    let w = el.offsetWidth; // mudou de largura (girou o aparelho, apareceu a barra de rolagem): as linhas quebram em outro lugar
+    const ro = new ResizeObserver(() => { if (el.offsetWidth && el.offsetWidth !== w) { w = el.offsetWidth; fit(); } }); ro.observe(el);
+    return () => ro.disconnect();
+  }, [v, area, type]);
   return (
     <div className={`field ${className}`}>
-      {suggest && multiline ? (
-        <div className="text-tools">
+      {suggest && area ? (
+        <div className={`text-tools ${wrap ? 'wrap-tools' : ''}`}>
           {label && <label htmlFor={id}>{label}</label>}
           {format && (
             <div className="row format-tools" role="group" aria-label="Formatar o texto">
-              {([[Heading, 'Título', 'Transforma a linha em título', () => prefix('# ')], [List, 'Lista', 'Transforma as linhas em lista', () => prefix('- ')], [Bold, 'Negrito', 'Destaca o trecho selecionado', () => wrap('**')], [Italic, 'Itálico', 'Inclina o trecho selecionado', () => wrap('*')], [Quote, 'Citação', 'Põe a linha em destaque, como uma fala ou um bilhete', () => prefix('> ')]] as const).map(([I, name, tip, run]) => (
+              {([[Heading, 'Título', 'Transforma a linha em título', () => prefix('# ')], [List, 'Lista', 'Transforma as linhas em lista', () => prefix('- ')], [Bold, 'Negrito', 'Destaca o trecho selecionado', () => around('**')], [Italic, 'Itálico', 'Inclina o trecho selecionado', () => around('*')], [Quote, 'Citação', 'Põe a linha em destaque, como uma fala ou um bilhete', () => prefix('> ')]] as const).map(([I, name, tip, run]) => (
                 <button key={name} type="button" className="tool-btn" aria-label={name} title={`${name}: ${tip}`} onMouseDown={(ev) => ev.preventDefault()} onClick={run}><I size={14} /> {name}</button>
               ))}
             </div>
@@ -185,7 +198,7 @@ export function AutoText({
         </div>
       ) : label && <label htmlFor={id}>{label}</label>}
       <div className="autotext-wrap">
-        {multiline ? <textarea ref={el} rows={rows} {...common} /> : <input ref={el} type={type} list={list} {...common} />}
+        {area ? <textarea ref={el} rows={wrap ? 1 : rows} enterKeyHint={wrap ? 'done' : undefined} {...common} /> : <input ref={el} type={type} list={list} {...common} />}
         {sug && (
           <ul className="link-suggest" id={listId} role="listbox" aria-label="Fichas para citar" onAnimationEnd={(ev) => ev.currentTarget.scrollIntoView({ block: 'nearest' })}>
             <li className="suggest-tip" role="presentation" onMouseDown={(ev) => ev.preventDefault()}>Escolha, ou digite o nome para procurar</li>

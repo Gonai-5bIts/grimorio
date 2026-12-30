@@ -44,14 +44,6 @@
 .atlas-strip > .style-row { position: absolute; z-index: 6; top: 100%; left: 0; right: 0; padding: 6px 10px; background: var(--bg-2); border-bottom: 1px solid var(--line); box-shadow: 0 8px 16px -10px rgb(0 0 0 / .5); animation: reveal-look .25s var(--ease); }
 .atlas-strip:has(.style-row) + .atlas-stage .atlas-zoombar { top: 92px; }
 
-.menu { position: relative; }
-.menu-pop {
-  position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; width: max-content; min-width: 200px; max-width: min(340px, calc(100vw - 24px)); padding: 12px; display: flex; flex-direction: column; gap: 14px;
-  background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: var(--shadow); max-height: min(70vh, 520px); overflow-y: auto; transform-origin: 20px 0; animation: sprout .3s var(--spring-soft);
-}
-.end-menu .menu-pop { left: auto; right: 0; padding: 6px; gap: 2px; transform-origin: calc(100% - 16px) 0; }
-.end-menu .menu-pop .btn { justify-content: flex-start; }
-.btn.danger-text { color: var(--danger); }
 .segmented.labeled.wide { align-self: stretch; display: flex; }
 .segmented.labeled.wide button { flex: 1 1 auto; padding: 0 8px; white-space: nowrap; }
 

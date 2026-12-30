@@ -854,8 +854,72 @@ details.panel > summary::after { content: 'mostrar'; margin-left: 10px; font-siz
 }
 @media (max-width: 640px) {
   .save-ind .hide-sm { display: block; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* some da tela, não do leitor de tela */
-  .check-item { flex-wrap: wrap; } .check-item .field { min-width: 0; }
-  .check-item .status-btn { width: 44px; padding: 0; justify-content: center; } .check-item .status-btn span { display: none; }
+  .check-item .field { min-width: 0; }
+}
+
+.menu { position: relative; }
+.menu-pop {
+  position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; width: max-content; min-width: 200px; max-width: min(340px, calc(100vw - 24px)); padding: 12px; display: flex; flex-direction: column; gap: 14px;
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: var(--shadow); max-height: min(70vh, 520px); overflow-y: auto; transform-origin: 20px 0; animation: sprout .3s var(--spring-soft);
+}
+.end-menu .menu-pop { left: auto; right: 0; padding: 6px; gap: 2px; transform-origin: calc(100% - 16px) 0; }
+.end-menu .menu-pop .btn { justify-content: flex-start; }
+.btn.danger-text { color: var(--danger); }
+.end-menu .btn.fav-on { color: var(--fav); }
+
+/* campo de uma linha que cresce com o texto */
+.wrap-input:is(textarea) { display: block; resize: none; line-height: 1.4; min-height: 0; overflow-wrap: anywhere; }
+.wrap-input.title-input { line-height: 1.25; }
+.wrap-tools { display: none; }
+[hidden] { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Modo mesa na tela estreita: uma linha de cabeçalho e as abas presas no alto */
+.mesa-head { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+.mesa-head .input.auto { flex: 1; min-width: 0; max-width: none; text-overflow: ellipsis; }
+.mini-btn {
+  flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 60px; height: 46px; padding: 0 6px; cursor: pointer;
+  background: none; border: 0; border-radius: var(--radius-sm); color: var(--text-2); font: inherit; font-size: .75rem; font-weight: 500; transition: background .2s, color .2s;
+}
+.mini-btn svg { transition: scale .25s var(--ease), rotate .4s var(--ease); } .mini-btn:active svg { scale: .86; }
+.mini-btn[aria-pressed='true'] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); } .mini-btn[aria-pressed='true'] svg { rotate: 45deg; }
+.mesa-tabs { position: sticky; top: 0; z-index: 8; margin: 0 -16px 12px; padding: 6px 16px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.mesa-tabs .segmented { display: flex; }
+.mesa-tabs .segmented button { height: 44px; flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 4px; font-size: .88rem; font-weight: 500; }
+.mesa-tabs button[aria-pressed='false'] { color: var(--text-2); }
+.tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+@media (max-width: 900px) {
+  .table-mode { padding-top: 10px; }
+  .table-cols, .table-cols > .stack { gap: 12px; } .table-cols { grid-template-columns: minmax(0, 1fr); }
+  .table-cols > .stack:not(:has(> :not([hidden]))) { display: none; }
+  .table-mode .live-log { max-height: none; }
+  .session-editor > .sheet-top { position: sticky; top: 0; z-index: 8; }
+}
+
+@media (max-width: 640px) {
+  /* biblioteca: uma linha por ficha, e os filtros atrás de um botão */
+  .library .page-head { flex-wrap: nowrap; align-items: center; margin-bottom: 12px; } .library .page-head .eyebrow { display: none; } .library .page-head .btn { flex: none; }
+  .library .toolbar { margin-bottom: 12px; } .library .search-field { flex: 1 1 calc(100% - 150px); } .toolbar > select.input { flex: 1 1 40%; min-width: 0; }
+  .toolbar > .grow { display: none; }
+  .card-grid, .card-grid.notes { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .entity-card { flex-direction: row; align-items: center; }
+  .entity-card-img { flex: none; width: 64px; height: 64px; margin: 8px 0 8px 8px; border: 0; border-radius: var(--radius-sm); }
+  .entity-card-body { min-width: 0; padding: 8px 12px; gap: 1px; } .entity-card-body > .row { order: 1; } .entity-card h2 { font-size: 1rem; overflow-wrap: anywhere; }
+  .entity-card .clamp3 { order: 2; -webkit-line-clamp: 1; overflow-wrap: anywhere; } .notes .entity-card .clamp3 { -webkit-line-clamp: 2; } .entity-card-foot { display: none; }
+
+  /* consulta: nome em cima, categoria embaixo, botões alinhados à direita */
+  .quick-hits .quick-hit { flex: 1; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; } .quick-hits .quick-hit > .avatar { grid-row: 1 / 3; }
+  .quick-hits .quick-hit strong { overflow-wrap: anywhere; } .quick-hits .quick-hit .chip { justify-self: start; padding: 0; background: none; border: 0; max-width: 100%; overflow: hidden; } .quick-hits .btn { flex: none; min-width: 104px; }
+
+  /* visão geral: continuar vem antes de criar */
+  .overview .page-head { margin-bottom: 14px; }
+  .lede-btn { width: 100%; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+  .next-title { display: flex; align-items: center; gap: 12px; min-height: 44px; color: var(--text); } .next-title strong { overflow-wrap: anywhere; }
+  .create-row { display: flex; align-items: center; gap: 12px; margin: 12px 0; } .create-menu .menu-pop { padding: 6px; gap: 2px; } .create-menu .menu-pop .btn { justify-content: flex-start; } .create-menu .menu-pop svg { color: color-mix(in srgb, var(--k, var(--muted)) var(--kpct), var(--kmix)); }
+
+  /* o estado do roteiro escrito embaixo do ícone: um toque continua bastando */
+  .check-item .status-btn { flex-direction: column; justify-content: center; gap: 1px; width: 70px; height: 46px; padding: 0; font-size: .75rem; }
+  .secret-line { flex-wrap: wrap; justify-content: flex-end; } .secret-line > .field { flex: 1 1 100%; } .wrap-tools { display: flex; }
 }
 
 /* ---------- microanimações ---------- */

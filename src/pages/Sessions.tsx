@@ -9,7 +9,8 @@ import { flushPending, save, saved } from '../lib/save';
 import { plural, short, showDay } from '../lib/format';
 import { createSession, deleteSession, updateSession, uid, type Patch } from '../db/repo';
 import { go, href, useRoute } from '../lib/router';
-import { lessMotion } from '../lib/device';
+import { isTouch, lessMotion } from '../lib/device';
+import { useNarrow } from '../lib/narrow';
 import { removeWithUndo } from '../lib/removal';
 import { AutoText, Avatar, Btn, Empty } from '../components/ui';
 import { EntityPicker } from '../components/EntityPicker';
@@ -131,10 +132,10 @@ function SessionEditor({ s }: { s: Session }) {
             const st = STATUS[i.status]; const I = st.icon;
             return (
               <li key={i.id} className={`check-item st-${i.status}`}>
-                <button type="button" className="status-btn" onClick={() => setItem(i.id, { status: st.next })} title={`${st.label} — clique para mudar`} aria-label={`Status: ${st.label}. Mudar`}>
+                <button type="button" className="status-btn" onClick={() => setItem(i.id, { status: st.next })} title={`${st.label}: ${isTouch() ? 'toque' : 'clique'} para mudar`} aria-label={`Status: ${st.label}. Mudar`}>
                   <I size={15} /><span>{st.label}</span>
                 </button>
-                <AutoText value={i.text} saveKey={`${s.id}:item:${i.id}`} onCommit={(text) => setItem(i.id, { text })} className="grow" placeholder="Descreva…" autoFocus={!i.text} />
+                <AutoText wrap value={i.text} saveKey={`${s.id}:item:${i.id}`} onCommit={(text) => setItem(i.id, { text })} className="grow" placeholder="Descreva…" autoFocus={!i.text} />
                 <Btn size="sm" variant="ghost" icon={<X size={14} />} aria-label="Remover item" title="Remover" onClick={() => dropItem(i)} />
               </li>
             );
@@ -144,17 +145,20 @@ function SessionEditor({ s }: { s: Session }) {
     );
   };
 
+  const narrow = useNarrow();
+  const title = <AutoText wrap value={s.title} saveKey={`${s.id}:title`} onCommit={(t) => up({ title: t })} inputClass="title-input" className="grow" ariaLabel="Título da sessão" />;
+
   return (
     <article className="session-editor" aria-label={`Sessão ${s.number}`}>
       <header className="sheet-top">
         <Btn variant="ghost" className="only-sm" icon={<ArrowLeft size={16} />} aria-label="Voltar à lista" onClick={() => go(d.campaign.id, 'sessoes')} />
-        <span className="session-num lg">{s.number}</span>
-        <AutoText value={s.title} saveKey={`${s.id}:title`} onCommit={(title) => up({ title })} inputClass="title-input" className="grow" />
+        {narrow ? <strong className="grow truncate">Sessão {s.number}</strong> : <><span className="session-num lg">{s.number}</span>{title}</>}
         {s.status === 'planned' && <Btn variant="primary" icon={<Swords size={16} />} title="Abrir esta sessão no modo mesa" onClick={play}>Jogar</Btn>}
         <HoldBtn variant="ghost" icon={<Trash2 size={16} />} aria-label="Excluir sessão (segure)" title="Excluir sessão" onConfirm={remove}
           hint={`Segure para excluir a sessão ${s.number}. Ela e todas as anotações serão apagadas.`} />
       </header>
       <div className="sheet-body">
+        {narrow && title}
         <div className="row gap wrap">
           <AutoText label="Data" type="date" value={s.date} saveKey={`${s.id}:date`} onCommit={(date) => up({ date })} />
           <div className="field"><label htmlFor="sn">Número</label><input id="sn" type="number" min={0} className="input num-input" defaultValue={s.number} key={s.number} onBlur={(e) => {

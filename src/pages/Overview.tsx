@@ -1,4 +1,5 @@
-import { CalendarDays, Plus, Star, Clock, NotebookPen, Users } from 'lucide-react';
+import { useState } from 'react';
+import { CalendarDays, Plus, Star, Clock, NotebookPen, Swords, Users } from 'lucide-react';
 import { localDay, showDay } from '../lib/format';
 import { useCampaign } from '../lib/campaign';
 import { KINDS, KIND_ORDER } from '../lib/kinds';
@@ -6,8 +7,10 @@ import { useUI } from '../lib/store';
 import { save } from '../lib/save';
 import { createEntity, createSession } from '../db/repo';
 import { go, href } from '../lib/router';
-import { Avatar, KindIcon, relTime } from '../components/ui';
-import type { EntityKind } from '../db/types';
+import { useNarrow } from '../lib/narrow';
+import { Menu } from '../components/Menu';
+import { Avatar, Btn, KindIcon, relTime } from '../components/ui';
+import type { EntityKind, Session } from '../db/types';
 import { SecretsPanel } from '../components/Secrets';
 
 export function Overview() {
@@ -18,11 +21,15 @@ export function Overview() {
     const e = await save(() => createEntity(campaign.id, kind));
     if (e) openEntity(e.id);
   };
-  const recent = [...entities].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8);
+  const newSession = async () => { const s = await save(() => createSession(campaign.id)); if (s) go(campaign.id, 'sessoes', s.id); };
+  const narrow = useNarrow(640);
+  const [whole, setWhole] = useState(false);
+  const recent = [...entities].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, narrow ? 4 : 8);
   const notes = entities.filter((e) => e.kind === 'note').sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 4);
   const chars = entities.filter((e) => e.kind === 'character').sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6);
   const today = localDay();
   const upcoming = sessions.filter((s) => s.status === 'planned').sort((a, b) => a.date.localeCompare(b.date)).slice(0, 3);
+  const later = narrow ? upcoming.slice(1) : upcoming; // na tela estreita a primeira tem um cartão só dela
   const favorites = entities.filter((e) => e.favorite).slice(0, 8);
 
   return (
@@ -31,21 +38,33 @@ export function Overview() {
         <div>
           <p className="eyebrow">{campaign.system || 'Campanha'}</p>
           <h1>{campaign.name}</h1>
-          {campaign.description && <p className="lede">{campaign.description}</p>}
+          {campaign.description && (narrow
+            ? <button type="button" className={`lede lede-btn ${whole ? '' : 'clamp2'}`} aria-expanded={whole} title={whole ? 'Encolher a descrição' : 'Ler a descrição inteira'} onClick={() => setWhole(!whole)}>{campaign.description}</button>
+            : <p className="lede">{campaign.description}</p>)}
         </div>
       </header>
 
-      <section className="quick-create" aria-label="Criar rapidamente">
+      {narrow ? <>
+        <NextSession s={upcoming[0]} today={today} plan={newSession} />
+        <div className="create-row">
+          <Menu icon={<Plus size={16} />} label="Criar" showLabel variant="primary" size="md" reveal className="create-menu">
+            {(close) => <>
+              {KIND_ORDER.map((k) => <Btn key={k} variant="ghost" icon={<KindIcon kind={k} size={17} />} style={{ '--k': KINDS[k].color } as React.CSSProperties} onClick={() => { close(); void quick(k); }}>{KINDS[k].label}</Btn>)}
+              <Btn variant="ghost" icon={<CalendarDays size={17} />} onClick={() => { close(); void newSession(); }}>Sessão</Btn>
+            </>}
+          </Menu>
+          <span className="muted small">Personagem, local, sessão…</span>
+        </div>
+      </> : <section className="quick-create" aria-label="Criar rapidamente">
         {KIND_ORDER.map((k) => (
           <button key={k} type="button" className="quick-btn" style={{ '--k': KINDS[k].color } as React.CSSProperties} onClick={() => quick(k)}>
             <KindIcon kind={k} size={18} /><span>{KINDS[k].label}</span><Plus size={14} className="quick-plus" />
           </button>
         ))}
-        <button type="button" className="quick-btn" style={{ '--k': '#cfc6b6' } as React.CSSProperties}
-          onClick={async () => { const s = await save(() => createSession(campaign.id)); if (s) go(campaign.id, 'sessoes', s.id); }}>
+        <button type="button" className="quick-btn" style={{ '--k': '#cfc6b6' } as React.CSSProperties} onClick={newSession}>
           <CalendarDays size={18} /><span>Sessão</span><Plus size={14} className="quick-plus" />
         </button>
-      </section>
+      </section>}
 
       <div className="overview-grid">
         <section className="panel span-2">
@@ -62,14 +81,14 @@ export function Overview() {
                 </li>
               ))}
             </ul>
-          ) : <p className="muted">Nada criado ainda. Use os atalhos acima: cada elemento abre na hora para edição.</p>}
+          ) : <p className="muted">Nada criado ainda. Use {narrow ? 'o botão Criar' : 'os atalhos acima'}: cada elemento abre na hora para edição.</p>}
         </section>
 
-        <section className="panel">
-          <h2><CalendarDays size={16} /> Próximas sessões</h2>
+        {(!narrow || later.length > 0) && <section className="panel">
+          <h2><CalendarDays size={16} /> {narrow ? 'Depois dela' : 'Próximas sessões'}</h2>
           {upcoming.length ? (
             <ul className="link-list">
-              {upcoming.map((s) => (
+              {later.map((s) => (
                 <li key={s.id}>
                   <a className="link-row" href={href(campaign.id, 'sessoes', s.id)}>
                     <span className="session-num">{s.number}</span>
@@ -80,7 +99,7 @@ export function Overview() {
               ))}
             </ul>
           ) : <p className="muted small">Nenhuma sessão planejada. <a href={href(campaign.id, 'sessoes')}>Planejar</a></p>}
-        </section>
+        </section>}
 
         <section className="panel">
           <h2><NotebookPen size={16} /> Últimas anotações</h2>
@@ -133,5 +152,31 @@ export function Overview() {
         </section>
       </div>
     </div>
+  );
+}
+
+/** O que o mestre mais procura ao abrir a campanha no celular: a próxima sessão, a um toque de jogar. */
+function NextSession({ s, today, plan }: { s?: Session; today: string; plan: () => void }) {
+  const { campaign } = useCampaign();
+  if (!s) {
+    return (
+      <section className="panel next-session">
+        <h2><CalendarDays size={16} /> Próxima sessão</h2>
+        <p className="muted small">Nenhuma planejada. A sessão guarda o roteiro, quem aparece e o registro do jogo.</p>
+        <Btn icon={<Plus size={16} />} onClick={plan}>Planejar sessão</Btn>
+      </section>
+    );
+  }
+  const left = s.items.filter((i) => i.status === 'planned').length;
+  return (
+    <section className="panel next-session">
+      <h2><CalendarDays size={16} /> Próxima sessão</h2>
+      <a className="next-title" href={href(campaign.id, 'sessoes', s.id)} title="Abrir para ver ou mudar o planejamento">
+        <span className="session-num lg">{s.number}</span>
+        <span className="grow"><strong>{s.title || `Sessão ${s.number}`}</strong>
+          <span className="muted small block">{s.date && s.date < today ? 'atrasada · ' : ''}{showDay(s.date, { weekday: 'short', day: '2-digit', month: 'short' })}{left ? ` · ${left} no roteiro` : ''}</span></span>
+      </a>
+      <Btn variant="primary" icon={<Swords size={16} />} title="Abre o Modo mesa com esta sessão" onClick={() => go(campaign.id, 'mesa', null, { s: s.id })}>Jogar</Btn>
+    </section>
   );
 }

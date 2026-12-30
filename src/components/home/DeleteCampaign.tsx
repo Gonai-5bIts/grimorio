@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Download, Trash2 } from 'lucide-react';
 import { downloadCampaign, slug } from '../../db/io';
 import { deleteCampaign } from '../../db/repo';
@@ -27,22 +26,20 @@ async function remove(c: Campaign, how: How): Promise<boolean> {
 }
 
 /** A lixeira do cartão. Pergunta sobre o backup; se a pessoa pediu para não perguntar, segurar já exclui. */
-export function DeleteCampaign({ c }: { c: Campaign }) {
+/** `ask` abre a pergunta; `named` escreve o nome do botão (dentro do menu do celular). */
+export function DeleteCampaign({ c, ask, named }: { c: Campaign; ask: () => void; named?: boolean }) {
   const choice = useDeleteChoice((s) => s.choice);
-  const [asking, setAsking] = useState(false);
+  const look = named ? { variant: 'ghost' as const, className: 'danger-text' } : { size: 'sm' as const, variant: 'ghost' as const, className: 'trash' };
   return (
-    <>
-      {choice === 'ask'
-        ? <Btn size="sm" variant="ghost" className="trash" icon={<Trash2 size={15} />} title="Excluir campanha: antes, pergunta se você quer guardar um backup" aria-label={`Excluir ${c.name}`} onClick={() => setAsking(true)} />
-        : <HoldBtn size="sm" variant="ghost" className="trash" icon={<Trash2 size={15} />} title="Excluir campanha" aria-label={`Excluir ${c.name} (segure)`}
+      choice === 'ask'
+        ? <Btn {...look} icon={<Trash2 size={15} />} title="Excluir campanha: antes, pergunta se você quer guardar um backup" aria-label={`Excluir ${c.name}`} onClick={ask}>{named ? 'Excluir' : null}</Btn>
+        : <HoldBtn {...look} icon={<Trash2 size={15} />} title="Excluir campanha" aria-label={`Excluir ${c.name} (segure)`}
             hint={`Segure para excluir a campanha inteira deste navegador. ${choice === 'backup' ? 'Um backup é baixado antes.' : 'Nenhum backup é baixado, e não dá para desfazer.'} Para voltar a ver a pergunta: Configurações, Seus dados.`}
-            onConfirm={() => remove(c, choice)} />}
-      {asking && createPortal(<Ask c={c} close={() => setAsking(false)} />, document.body)}
-    </>
+            onConfirm={() => remove(c, choice)}>{named ? 'Segure para excluir' : null}</HoldBtn>
   );
 }
 
-function Ask({ c, close }: { c: Campaign; close: () => void }) {
+export function AskDelete({ c, close }: { c: Campaign; close: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [never, setNever] = useState(false); const [busy, setBusy] = useState(false);
   const shut = useRef(close); shut.current = busy ? () => {} : close;

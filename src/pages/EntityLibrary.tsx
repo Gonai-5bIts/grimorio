@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { LayoutGrid, List, Plus, Star, FolderTree, ChevronRight, Search } from 'lucide-react';
+import { LayoutGrid, List, Plus, Star, FolderTree, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
 import { FavStar, Segmented } from '../components/motion';
 import type { Entity, EntityKind } from '../db/types';
 import { useCampaign, connectionsOf } from '../lib/campaign';
@@ -7,6 +7,7 @@ import { KINDS } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { save } from '../lib/save';
 import { createEntity } from '../db/repo';
+import { useNarrow } from '../lib/narrow';
 import { norm, normed } from '../lib/search';
 import { treeOf, type Branch } from '../lib/tree';
 import { Avatar, Btn, Empty, KindIcon, relTime } from '../components/ui';
@@ -47,6 +48,9 @@ export function EntityLibrary({ kind }: { kind: EntityKind }) {
   };
   const connCount = (e: Entity) => connectionsOf(e.id, d).length;
   const filtered = q || cat || tag || fav;
+  const narrow = useNarrow(640);
+  const [showFilters, setShowFilters] = useState(false);
+  const active = [cat, tag, fav].filter(Boolean).length;
 
   return (
     <div className="page library" style={{ '--k': def.color } as React.CSSProperties}>
@@ -55,11 +59,13 @@ export function EntityLibrary({ kind }: { kind: EntityKind }) {
           <p className="eyebrow"><KindIcon kind={kind} size={14} /> Biblioteca</p>
           <h1>{def.plural} <span className="count big">{all.length}</span></h1>
         </div>
-        <Btn variant="primary" icon={<Plus size={16} />} onClick={create}>Criar {def.label.toLowerCase()}</Btn>
+        <Btn variant="primary" icon={<Plus size={16} />} onClick={create} aria-label={narrow ? `Criar ${def.label.toLowerCase()}` : undefined}>{narrow ? 'Criar' : `Criar ${def.label.toLowerCase()}`}</Btn>
       </header>
 
       <div className="toolbar">
         <div className="search-field"><Search size={15} aria-hidden /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Filtrar ${def.plural.toLowerCase()}…`} aria-label="Filtrar" /></div>
+        {narrow && <Btn className="filter-btn" variant={active ? 'primary' : 'subtle'} size="sm" icon={<SlidersHorizontal size={15} />} aria-expanded={showFilters} title="Categoria, etiqueta, favoritos, ordem e jeito de mostrar" onClick={() => setShowFilters(!showFilters)}>{active ? `Filtros (${active})` : 'Filtros'}</Btn>}
+        {(!narrow || showFilters) && <>
         <select className="input" value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Categoria">
           <option value="">Todas as categorias</option>
           {cats.map((c) => <option key={c}>{c}</option>)}
@@ -81,6 +87,8 @@ export function EntityLibrary({ kind }: { kind: EntityKind }) {
           <button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')} title="Lista"><List size={16} /></button>
           {def.hierarchical && <button type="button" aria-pressed={view === 'tree'} onClick={() => setView('tree')} title="Hierarquia"><FolderTree size={16} /></button>}
         </Segmented>
+        {narrow && active > 0 && <Btn variant="ghost" size="sm" onClick={() => { setCat(''); setTag(''); setFav(false); }}>Limpar filtros</Btn>}
+        </>}
       </div>
 
       {all.length === 0 ? (
