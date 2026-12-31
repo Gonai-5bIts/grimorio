@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, Check, Info, X } from 'lucide-react';
 import { useBackLayer } from '../lib/layers';
 import { useUI } from '../lib/store';
@@ -54,7 +55,10 @@ export function ConfirmDialog() {
 
 export function Toasts() {
   const { toasts, dismissToast } = useUI();
-  return (
+  // com um mapa em tela cheia só ele aparece: o aviso (e o Desfazer) vai para dentro dele
+  const [host, setHost] = useState<Element>(() => document.fullscreenElement ?? document.body);
+  useEffect(() => { const f = () => setHost(document.fullscreenElement ?? document.body); document.addEventListener('fullscreenchange', f); return () => document.removeEventListener('fullscreenchange', f); }, []);
+  return createPortal(
     <div className="toasts" role="status" aria-live="polite">
       {toasts.map((t) => (
         <div key={t.id} className={`toast toast-${t.tone}`}>
@@ -64,6 +68,6 @@ export function Toasts() {
           <button type="button" className="toast-x" aria-label="Fechar aviso" onClick={() => dismissToast(t.id)}><X size={14} /></button>
         </div>
       ))}
-    </div>
+    </div>, host,
   );
 }

@@ -260,6 +260,14 @@ export function describeMindMap(all: Entity[], rels: Relationship[], typeLabel: 
   return { posicoes: 'manter', centro: first?.id ?? null, ramos: first?.filhos ?? [], soltos: others };
 }
 
+/** O elemento com mais ligações: por onde começar quando o mapa inteiro não cabe legível. */
+export function startPoint(entities: Entity[], relationships: Relationship[]): Id | undefined {
+  const n = new Map<Id, number>(entities.map((e) => [e.id, 0]));
+  for (const l of linksOf(entities, relationships)) if (l.line) for (const id of [l.a, l.b]) n.set(id, n.get(id)! + 1);
+  let best: Id | undefined; for (const [id, c] of n) if (best === undefined || c > n.get(best)!) best = id;
+  return best;
+}
+
 export const pairKey = (a: Id, b: Id) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 /** As ligações que formam os ramos do desenho: as mais curtas que mantêm tudo conectado. As outras

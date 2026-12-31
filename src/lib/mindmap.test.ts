@@ -5,7 +5,7 @@ import { blankEntity, createCampaign, createEntity, createRelationship } from '.
 import { exportReadable, importFile } from '../db/io';
 import type { Entity, EntityKind, Relationship } from '../db/types';
 import { aiExample, aiGuideText } from './ai-guide';
-import { isColumnTable, layoutMindMap, linksOf, NODE_H, NODE_W, placeMissing, type Point } from './mindmap';
+import { isColumnTable, layoutMindMap, linksOf, NODE_H, NODE_W, placeMissing, startPoint, type Point } from './mindmap';
 
 const KIN: EntityKind[] = ['character', 'location', 'organization', 'event', 'item', 'quest', 'note'];
 const rel = (a: string, b: string): Relationship => ({ id: `${a}-${b}`, campaignId: 'c', sourceId: a, targetId: b, typeId: null, label: '', createdAt: 0, updatedAt: 0 });
@@ -101,5 +101,18 @@ describe('arquivo', () => {
     const t = performance.now(); const pos = layoutMindMap(es, rs); const ms = performance.now() - t;
     console.log(`1000 elementos: ${Math.round(ms)} ms; sobreposição: ${overlaps([...pos.values()])}; linhas ${linksOf(es, rs).length}`);
     expect(ms).toBeLessThan(8000);
+  });
+});
+
+describe('por onde o mapa mental começa no celular', () => {
+  const e = (id: string, x: Partial<Entity> = {}): Entity => ({ ...blankEntity('c', 'character'), id, name: id, ...x });
+  const r = rel;
+  it('no elemento com mais ligações, contando a hierarquia', () => {
+    expect(startPoint([e('a'), e('b'), e('c', { parentId: 'b' }), e('d')], [r('a', 'b'), r('b', 'd')])).toBe('b');
+  });
+  it('sem ligações, no primeiro; vazio, em nenhum; ligação com quem está escondido não conta', () => {
+    expect(startPoint([e('a'), e('b')], [])).toBe('a');
+    expect(startPoint([], [])).toBeUndefined();
+    expect(startPoint([e('a'), e('b'), e('c')], [r('a', 'x'), r('b', 'c')])).toBe('b');
   });
 });

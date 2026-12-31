@@ -5,10 +5,10 @@ import {
   ReactFlow, ReactFlowProvider, Background, BackgroundVariant, Controls, MiniMap, Panel, Handle, Position,
   ConnectionMode, EdgeLabelRenderer, BaseEdge, useInternalNode, useReactFlow, useViewport,
   type Node, type Edge, type NodeProps, type EdgeProps, type NodeChangeset, type Connection as FlowConnection,
-  type InternalNode, type OnBeforeDelete,
+  type InternalNode, type OnBeforeDelete, getViewportForBounds,
 } from '@xyflow/react';
 import {
-  Plus, Filter, Move, X, ArrowLeft, ArrowLeftRight, Trash2, Star, Lock, Network, Eye, EyeOff,
+  Plus, Filter, Move, X, ArrowLeft, ArrowLeftRight, Trash2, Star, Lock, Network, Eye, EyeOff, Spline,
 } from 'lucide-react';
 import type { Entity, EntityKind, Id } from '../db/types';
 import { useCampaign } from '../lib/campaign';
@@ -25,10 +25,12 @@ import { withoutHistory } from '../lib/history';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/db';
 import { go, useRoute } from '../lib/router';
-import { isNarrow, lessMotion } from '../lib/device';
-import { useBackLayer } from '../lib/layers';
+import { COMPACT, lessMotion } from '../lib/device';
+import { useMedia } from '../lib/narrow';
+import { useBackLayers } from '../lib/layers';
 import { norm } from '../lib/search';
-import { branchPairs, layoutMindMap, NODE_W, pairKey, placeMissing } from '../lib/mindmap';
+import { branchPairs, layoutMindMap, NODE_H, NODE_W, pairKey, placeMissing, startPoint } from '../lib/mindmap';
+import { Menu } from '../components/Menu';
 import { Btn, KindIcon } from '../components/ui';
 
 type ENode = Node<{ e: Entity; dim: boolean; hl: boolean }, 'entity'>;
@@ -49,11 +51,13 @@ export function MindMap() {
 /** De longe os rótulos das linhas são ilegíveis e só cobrem o desenho: o CSS os esconde.
  *  Fica à parte para que mover o mapa não redesenhe a tela inteira. */
 function FarFlag({ wrap }: { wrap: React.RefObject<HTMLDivElement | null> }) {
-  const far = useViewport().zoom < 0.5;
+  const far = useViewport().zoom < FAR;
   useEffect(() => { wrap.current?.toggleAttribute('data-far', far); }, [far, wrap]);
   return null;
 }
 const FIT = { padding: '56px' as const, maxZoom: 1.1 };
+const FAR = 0.5; // abaixo disto não se lê o nome no cartão
+const READ = 0.8;
 
 function MapInner() {
   const d = useCampaign();
@@ -61,6 +65,7 @@ function MapInner() {
   const route = useRoute();
   const rf = useReactFlow<ENode, EEdge>();
   const wrap = useRef<HTMLDivElement>(null);
+  const compact = useMedia(COMPACT); // celular: menos botões à vista, e os painéis sobem da base
 
   // ---- filtros (lembrados por campanha) ----
   const fkey = `grimorio:map:${d.campaign.id}`;
@@ -77,6 +82,12 @@ function MapInner() {
   // um modo à parte. Vale o ponteiro em uso, não o tamanho da tela (há computador com tela de toque)
   const [touch, setTouch] = useState(() => matchMedia('(pointer: coarse)').matches);
   const [moving, setMoving] = useState(false);
+  // "Ligar": toca numa ficha, toca na outra. O ref vale na hora, para um toque duplo não criar duas conexões
+  type Linking = { from: Id | null; busy?: boolean } | null;
+  const [linking, setLinkingRaw] = useState<Linking>(null);
+  const link = useRef(linking); const linkedAt = useRef(0); // até quando ignorar toques
+  const nearer = useRef<(() => void) | null>(null);
+  const setLinking = (l: Linking) => { link.current = l; setLinkingRaw(l); };
   const [selEdge, setSelEdge] = useState<Id | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; fx: number; fy: number } | null>(null);
 
@@ -210,7 +221,25 @@ function MapInner() {
   useEffect(() => () => clearTimeout(clickTimer.current), []);
   const onNodeClick = (ev: React.MouseEvent, n: ENode) => {
     clearTimeout(clickTimer.current);
+    if (link.current?.busy || ev.timeStamp < linkedAt.current) return; // segundo toque de um toque duplo que acabou de ligar
     setSelEdge(null);
+    // com o dedo e de longe, o nome é ilegível: o toque aproxima, e o seguinte já é numa ficha que se lê
+    if (touch && rf.getZoom() < FAR) {
+      nearer.current = () => void rf.setCenter(n.position.x + NODE_W / 2, n.position.y + NODE_H / 2, { zoom: READ, duration: lessMotion() ? 0 : 400 });
+      linkedAt.current = ev.timeStamp + 600; nearer.current(); return;
+    }
+    if (link.current) {
+      const from = link.current.from && d.byId.has(link.current.from) ? link.current.from : null;
+      if (!from) setLinking({ from: n.id });
+      else if (from === n.id) { if (ev.detail < 2) setLinking({ from: null }); }
+      else {
+        // o modo só termina na tela quando o painel da conexão aparece: sem um intervalo, o Voltar tem sempre o que fechar
+        const l = { from, busy: true }; setLinking(l);
+        void onConnect({ source: from, target: n.id, sourceHandle: null, targetHandle: null })
+          .then((made) => setTimeout(() => { if (link.current === l) setLinking(null); }, made ? 2000 : 0));
+      }
+      return;
+    }
     if (!(ev.target as HTMLElement).closest('.mnode-name')) { openEntity(n.id, true); return; }
     if (ev.detail < 2) clickTimer.current = window.setTimeout(() => openEntity(n.id, true), 300);
   };
@@ -221,14 +250,16 @@ function MapInner() {
   };
 
   const onConnect = async (c: FlowConnection) => {
-    if (!c.source || !c.target || c.source === c.target) return;
+    if (!c.source || !c.target || c.source === c.target) return false;
     // sugere o tipo pelo par (personagem e local: "mora em"); dá para trocar no painel
     const a = d.byId.get(c.source); const b = d.byId.get(c.target);
     const hint = a && b ? likelyRelation(a.kind, b.kind) : null;
     const type = hint && d.campaign.relationTypes.find((t) => t.label === hint.label);
     const [from, to] = hint?.swap ? [c.target, c.source] : [c.source, c.target];
     const r = await save(() => createRelationship(d.campaign.id, from, to, type ? type.id : null, hint && !type ? hint.label : ''));
-    if (r) { setSelEdge(r.id); toast(hint ? `Conexão criada: "${hint.label}". Troque no painel se não for isso.` : 'Conexão criada. Escolha o tipo no painel.', 'info'); }
+    if (r) setSelEdge(r.id);
+    if (r && !compact) toast(hint ? `Conexão criada: "${hint.label}". Troque no painel se não for isso.` : 'Conexão criada. Escolha o tipo no painel.', 'info'); // no celular o aviso cobriria o próprio painel
+    return !!r;
   };
 
   const onBeforeDelete: OnBeforeDelete<ENode, EEdge> = async ({ nodes: ns, edges: es }) => {
@@ -273,14 +304,48 @@ function MapInner() {
 
   const allTags = useMemo(() => [...new Set(d.entities.flatMap((e) => e.tags))].sort(), [d.entities]);
   const selRel = selEdge ? d.relationships.find((r) => r.id === selEdge) : undefined;
+  useEffect(() => { if (selRel && link.current) { nearer.current = null; linkedAt.current = performance.now() + 400; setLinking(null); } }, [selRel?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const linkFrom = linking?.from ? d.byId.get(linking.from) : undefined;
+  const flowNodes = useMemo(() => (linkFrom ? nodes.map((n) => (n.id === linkFrom.id ? { ...n, className: 'link-from' } : n)) : nodes), [nodes, linkFrom]);
+
+  // ---- celular: abre legível, onde a pessoa parou ou no elemento com mais ligações ----
+  const vkey = `grimorio:map-view:${d.campaign.id}`;
+  const center = (x: number, y: number, zoom: number) => {
+    const bar = wrap.current?.querySelector('.map-toolbar')?.clientHeight ?? 0; // o meio do que sobra abaixo da barra
+    return rf.setCenter(x, y - bar / 2 / zoom, { zoom });
+  };
+  const open = () => {
+    const b = wrap.current?.getBoundingClientRect();
+    if (!compact || !b || !nodes.length) { rf.fitView(FIT); return; }
+    const xs = nodes.map((n) => n.position.x); const ys = nodes.map((n) => n.position.y); const x = Math.min(...xs); const y = Math.min(...ys);
+    if (getViewportForBounds({ x, y, width: Math.max(...xs) + NODE_W - x, height: Math.max(...ys) + NODE_H - y }, b.width, b.height, 0.01, 1.1, '56px').zoom >= 0.6) { rf.fitView(FIT); return; } // mapa pequeno: cabe inteiro e dá para ler
+    try {
+      const v = JSON.parse(localStorage.getItem(vkey) || 'null');
+      // só volta para onde ainda há algum cartão por perto
+      if (v && [v.x, v.y, v.zoom].every(Number.isFinite) && nodes.some((n) => Math.abs(n.position.x + NODE_W / 2 - v.x) < b.width / READ / 2 && Math.abs(n.position.y + NODE_H / 2 - v.y) < b.height / READ / 2)) {
+        rf.setCenter(v.x, v.y, { zoom: Math.min(2.5, Math.max(READ, v.zoom)) }); return;
+      }
+    } catch { /* guardado de outro jeito: começa pelo mais ligado */ }
+    const at = nodes.find((n) => n.id === startPoint(visible, d.relationships)) ?? nodes[0];
+    center(at.position.x + NODE_W / 2, at.position.y + NODE_H / 2, READ);
+  };
+  const keepView = (v: { x: number; y: number; zoom: number }) => {
+    const b = wrap.current?.getBoundingClientRect(); if (!compact || !b?.width) return;
+    try { localStorage.setItem(vkey, JSON.stringify({ x: Math.round((b.width / 2 - v.x) / v.zoom), y: Math.round((b.height / 2 - v.y) / v.zoom), zoom: +v.zoom.toFixed(3) })); } catch { /* sem espaço: só não lembra */ }
+  };
+
   // no celular estes painéis cobrem o mapa: o Voltar fecha o que estiver aberto
-  useBackLayer(isNarrow() && (!!menu || !!selRel || filtersOpen), () => { const ui = useUI.getState(); if (ui.drawer.length) ui.drawerBack(); else if (menu) setMenu(null); else if (selRel) setSelEdge(null); else setFiltersOpen(false); });
+  useBackLayers(compact ? [menu, selRel, filtersOpen, linking && !selRel].filter(Boolean).length : 0, () => { const ui = useUI.getState(); if (ui.drawer.length) ui.drawerBack(); else if (menu) setMenu(null); else if (selRel) setSelEdge(null); else if (filtersOpen) setFiltersOpen(false); else setLinking(null); });
 
   return (
     <div className={`map-wrap reveal ${tidying ? 'is-tidying' : ''}`} ref={wrap} data-touch={touch || undefined}
       onPointerDownCapture={(ev) => setTouch(ev.pointerType === 'touch')}
       // a biblioteca marca as linhas como "não arrastam o mapa"; com o dedo, isso o travaria a cada linha tocada
       onTouchStartCapture={(ev) => (ev.target as Element).closest('.react-flow__edge')?.classList.remove('nopan')}
+      // o segundo toque de um toque duplo interrompe a aproximação no meio: ela recomeça
+      onClickCapture={(ev) => { if (ev.timeStamp < linkedAt.current) nearer.current?.(); }}
+      // ligando ou logo depois de aproximar, o toque duplo não abre a edição do nome
+      onDoubleClickCapture={(ev) => { if ((link.current || ev.timeStamp < linkedAt.current) && (ev.target as Element).closest('.mnode')) ev.stopPropagation(); }}
       onDoubleClick={(ev) => {
         if (!(ev.target as HTMLElement).classList.contains('react-flow__pane')) return;
         const b = wrap.current!.getBoundingClientRect();
@@ -289,18 +354,18 @@ function MapInner() {
       }}>
       <ReactFlow<ENode, EEdge>
         ariaLabelConfig={LABELS}
-        nodes={nodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+        nodes={flowNodes} edges={shownEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         nodesDraggable={!touch || moving} nodesConnectable={!touch}
         onNodeDragStart={onNodeDragStart} onNodeDragStop={onNodeDragStop}
         onNodeClick={onNodeClick} onNodeMouseEnter={(_, n) => setHover(n.id)} onNodeMouseLeave={() => setHover(null)}
-        onEdgeClick={(_, e) => { if (!e.data?.derived) setSelEdge(e.id); }}
+        onEdgeClick={(_, e) => { if (!e.data?.derived && !link.current) { if (compact) setFiltersOpen(false); setSelEdge(e.id); } }}
         onPaneClick={() => { setSelEdge(null); setMenu(null); }}
         onConnect={onConnect} onBeforeDelete={onBeforeDelete}
         connectionMode={ConnectionMode.Loose} connectionRadius={70}
         deleteKeyCode={['Delete', 'Backspace']} zoomOnDoubleClick={false}
         minZoom={0.15} maxZoom={2.5} fitViewOptions={FIT}
-        onInit={(inst) => { if (!focusId) setTimeout(() => inst.fitView(FIT), 80); }}
+        onInit={() => { if (!focusId) setTimeout(open, 80); }} onMoveEnd={(_, v) => keepView(v)}
         onlyRenderVisibleElements proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={24} size={1.2} color="var(--line-2)" />
@@ -310,14 +375,21 @@ function MapInner() {
           nodeColor={(n) => KINDS[(n as ENode).data.e.kind].color} nodeStrokeWidth={0} />
 
         <Panel position="top-left" className="map-toolbar">
-          <div className="map-add" role="group" aria-label="Adicionar ao mapa">
+          {compact ? (
+            <Menu icon={<Plus size={16} />} label="Criar" showLabel variant="primary" className="map-create">
+              {(close) => <>
+                <p className="muted small">Cria no meio da tela e abre a ficha:</p>
+                {KIND_ORDER.map((k) => <Btn key={k} variant="ghost" style={{ '--k': KINDS[k].color } as React.CSSProperties} icon={<KindIcon kind={k} size={16} />} onClick={() => { close(); void addAt(k); }}>{KINDS[k].label}</Btn>)}
+              </>}
+            </Menu>
+          ) : <div className="map-add" role="group" aria-label="Adicionar ao mapa">
             {KIND_ORDER.map((k) => (
               <button key={k} type="button" className="map-add-btn" style={{ '--k': KINDS[k].color } as React.CSSProperties}
                 onClick={() => addAt(k)} title={`Adicionar ${KINDS[k].label.toLowerCase()}`} aria-label={`Adicionar ${KINDS[k].label.toLowerCase()}`}>
                 <KindIcon kind={k} size={16} /><Plus size={10} className="map-add-plus" />
               </button>
             ))}
-          </div>
+          </div>}
           <div className="map-search">
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Destacar…" aria-label="Destacar elementos no mapa"
               onKeyDown={(e) => {
@@ -327,13 +399,16 @@ function MapInner() {
               }} />
             {q && <button type="button" aria-label="Limpar destaque" onClick={() => setQ('')}><X size={13} /></button>}
           </div>
-          <Btn size="sm" variant={filtersOpen || hidden.length || tag ? 'primary' : 'subtle'} icon={<Filter size={14} />} onClick={() => setFiltersOpen(!filtersOpen)} aria-expanded={filtersOpen}>
+          <Btn size="sm" variant={filtersOpen || hidden.length || tag ? 'primary' : 'subtle'} icon={<Filter size={14} />} onClick={() => { if (compact) setSelEdge(null); setFiltersOpen(!filtersOpen); }} aria-expanded={filtersOpen}>
             Filtros{hidden.length || tag ? ` (${hidden.length + (tag ? 1 : 0)})` : ''}
           </Btn>
           <Btn size="sm" variant="subtle" icon={<Network size={14} />} onClick={tidy} title="Redesenhar como mapa mental, com o elemento mais ligado no centro">Organizar</Btn>
-          {touch && <Btn size="sm" variant={moving ? 'primary' : 'subtle'} icon={<Move size={14} />} aria-pressed={moving} onClick={() => setMoving(!moving)}
-            title="Ligado, arrastar um cartão muda ele de lugar. Desligado, arrastar move o mapa">Mover cartões</Btn>}
-          {touch && moving && <p className="map-moving" role="status">Arraste um cartão para mudar o lugar dele. Para parar, toque de novo em Mover cartões.</p>}
+          {(touch || linking) && <Btn size="sm" variant={linking ? 'primary' : 'subtle'} icon={<Spline size={14} />} aria-pressed={!!linking} onClick={() => { setMoving(false); setFiltersOpen(false); setSelEdge(null); setLinking(linking ? null : { from: null }); }}
+            title="Cria uma conexão: toque numa ficha e depois na outra">Ligar</Btn>}
+          {touch && <Btn size="sm" variant={moving ? 'primary' : 'subtle'} icon={<Move size={14} />} aria-pressed={moving} aria-label="Mover cartões" onClick={() => { setLinking(null); setMoving(!moving); }}
+            title="Ligado, arrastar um cartão muda ele de lugar. Desligado, arrastar move o mapa">{compact ? 'Mover' : 'Mover cartões'}</Btn>}
+          {touch && moving && <p className="map-moving" role="status">Arraste um cartão para mudar o lugar dele. Para parar, toque de novo em Mover{compact ? '' : ' cartões'}.</p>}
+          {linking && <p className="map-moving" role="status">{linkFrom ? <>Agora toque em quem se liga a <strong>{linkFrom.name}</strong>.</> : 'Toque na primeira ficha da ligação.'}</p>}
         </Panel>
 
         {filtersOpen && (
@@ -384,7 +459,7 @@ function MapInner() {
         {d.entities.length === 0 && (
           <Panel position="top-center" className="map-empty">
             <Network size={22} />
-            <p><strong>Mapa vazio.</strong> {touch ? 'Use os botões acima para criar. As ligações são feitas na ficha, em Conexões.' : 'Use os botões acima ou dê um duplo clique no espaço para criar. Arraste da bolinha de um nó até outro para conectar.'}</p>
+            <p><strong>Mapa vazio.</strong> {touch ? `Use ${compact ? 'Criar, no alto,' : 'os botões acima'} para começar. Com duas fichas ou mais, Ligar cria a conexão entre elas.` : 'Use os botões acima ou dê um duplo clique no espaço para criar. Arraste da bolinha de um nó até outro para conectar.'}</p>
           </Panel>
         )}
       </ReactFlow>

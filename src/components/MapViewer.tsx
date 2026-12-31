@@ -3,9 +3,10 @@ import { createPortal } from 'react-dom';
 import { CircleQuestionMark, Eye, List, MapPinPlus, Maximize, Minimize, Ruler, Fullscreen, Users, X, ZoomIn, ZoomOut } from 'lucide-react';
 import type { CampaignMap, Entity, Id, MapPin } from '../db/types';
 import { useCampaign } from '../lib/campaign';
-import { isNarrow } from '../lib/device';
+import { COMPACT, hasTouch, isCompact, isLow, isTouch } from '../lib/device';
 import { fmtNum, parseNumber, plural } from '../lib/format';
 import { useBackLayer } from '../lib/layers';
+import { useMedia } from '../lib/narrow';
 import { isFiltering, KNOWN, NO_FILTER, passes, pinCenter, pinName, pinPx, pinTitle, type Brush, type PinFilter } from '../lib/pins';
 import { useUI } from '../lib/store';
 import { Menu } from './Menu';
@@ -29,6 +30,8 @@ type Names = 'sempre' | 'escolhido' | 'nunca';
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 const mid = (a: Pt, b: Pt) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const HOLD = 400; // segurar isto pega o marcador (dedo)
+const APART = 52; // distância, na tela, em que dois marcadores se acertam sem erro
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 interface Props {
@@ -44,7 +47,7 @@ interface Props {
   autoBrush: Brush;
   onBrush: (b: Brush) => void;
   onAddPin: (x: number, y: number, series: boolean) => void;
-  onMovePin: (id: Id, x: number, y: number) => void;
+  onMovePin: (id: Id, x: number, y: number, byTouch?: boolean) => void;
   onAct: (p: MapPin, a: PinAction) => void;
   onKnown: (id: Id, k: MapPin['known']) => void;
   onSaveScale: (s: NonNullable<CampaignMap['scale']>) => Promise<boolean>;
@@ -97,6 +100,7 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   const { map, image, maps, selected, onSelect, fresh, editing, brush, filter, placing, party } = props;
   const { byId, campaign } = useCampaign();
   const toast = useUI((s) => s.toast);
+  const compact = useMedia(COMPACT);
   const wrap = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [nat, setNat] = useState({ w: 0, h: 0 });
@@ -119,7 +123,7 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
     const v = localStorage.getItem('grimorio:map-names');
     if (v === 'sempre' || v === 'escolhido' || v === 'nunca') return v;
     if (localStorage.getItem('grimorio:map-labels') === '0') return 'nunca';
-    return isNarrow() ? 'escolhido' : 'sempre'; // na tela pequena os nomes cobririam o desenho
+    return isCompact() ? 'escolhido' : 'sempre'; // na tela pequena os nomes cobririam o desenho
   });
   const [jump, setJump] = useState(() => localStorage.getItem('grimorio:map-click') === 'mental');
   const [bare, setBare] = useState(false); // esconder os marcadores: vale só enquanto o mapa está aberto
@@ -127,8 +131,9 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   const [dragPos, setDragPos] = useState<{ id: Id; x: number; y: number } | null>(null);
 
   const [partyOpen, setPartyOpen] = useState(false);
+  const [crowd, setCrowd] = useState(false); // aproximou sozinho porque havia marcadores juntos
   const setMode = (m: MapMode, inSeries = false) => {
-    setModeRaw(m); setPts([]); setCenter(null); setHover(null); setPlaced(0); setPartyOpen(false);
+    setModeRaw(m); setCrowd(false); setPts([]); setCenter(null); setHover(null); setPlaced(0); setPartyOpen(false);
     if (m !== 'view') { onSelect(null); setBare(false); }
     if (m === 'measure') setTripRaw('path');
     if (m !== 'pin') setSeries(false); else if (inSeries) setSeries(true);
@@ -145,7 +150,10 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   const fit = () => {
     if (!size.w || !W) return;
     userMoved.current = false;
-    apply({ k: fitK, x: (size.w - W * fitK) / 2, y: (size.h - H * fitK) / 2 });
+    // celular medindo: enquadra no espaço acima da faixa do total, para nenhum ponto ficar escondido
+    const strip = compact && mode === 'measure' ? wrap.current?.querySelector('.trip.is-slim') : null;
+    const h = strip ? size.h - strip.clientHeight - 16 : size.h; const k = Math.min(fitK, (h / H) * 0.96);
+    apply({ k, x: (size.w - W * k) / 2, y: (h - H * k) / 2 });
   };
   const zoomAt = (factor: number, c: Pt = { x: size.w / 2, y: size.h / 2 }) => {
     const v = viewRef.current;
@@ -163,7 +171,14 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
     return () => ro.disconnect();
   }, []);
   useEffect(() => { userMoved.current = false; }, [image]); // imagem nova: volta a ajustar
-  useEffect(() => { if (!userMoved.current) fit(); }, [size.w, size.h, W, H]); // eslint-disable-line react-hooks/exhaustive-deps
+  const before = useRef(size);
+  useEffect(() => {
+    const old = before.current; before.current = size;
+    if (!userMoved.current) fit();
+    else if (compact && old.w && size.w) { const v = viewRef.current; apply({ ...v, x: v.x + (size.w - old.w) / 2, y: v.y + (size.h - old.h) / 2 }); } // girou o aparelho: o meio continua no meio
+  }, [size.w, size.h, W, H]); // eslint-disable-line react-hooks/exhaustive-deps
+  const measuring = compact && mode === 'measure';
+  useEffect(() => { if (!userMoved.current && size.w) { glide(); fit(); } }, [measuring]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ir a um marcador (lista, ficha, volta do mapa mental): espera a imagem e o palco terem tamanho
   const went = useRef<object | null>(null);
@@ -176,7 +191,8 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
     if (g.id === PARTY) { onSelect(null); setPartyOpen(true); }
     const k = Math.min(Math.max(viewRef.current.k, fitK * 1.6), clampK(Infinity));
     setBare(false); userMoved.current = true; glide();
-    apply({ k, x: size.w / 2 - p.x * W * k, y: size.h * (isNarrow() ? 0.3 : 0.45) - p.y * H * k });
+    const low = isLow(); // deitado, o cartão abre à esquerda; em pé, embaixo
+    apply({ k, x: size.w * (low ? 0.7 : 0.5) - p.x * W * k, y: size.h * (low ? 0.5 : compact ? 0.3 : 0.45) - p.y * H * k });
   }, [props.goTo, size.w, W]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // o cartão (ou a folha de edição, no celular) não pode ficar por cima do marcador escolhido
@@ -185,10 +201,17 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
     const p = partyOpen && party ? party : map.pins.find((x) => x.id === (selected ?? editing)); if (!p || !size.w || !W) return;
     const dock = wrap.current?.querySelector('.atlas-dock');
     const v = viewRef.current; const sx = v.x + p.x * W * v.k; const sy = v.y + p.y * H * v.k;
-    const limit = selected || partyOpen ? (dock && (isNarrow() || sx < dock.clientWidth + 40) ? size.h - dock.clientHeight - 24 : size.h) : isNarrow() ? size.h * 0.34 : size.h;
+    if (isLow()) { // deitado: cartão e folha ficam à esquerda, e o que sobra é a direita
+      const side = editing && !selected && !partyOpen ? document.querySelector('.atlas-side.open') : dock;
+      const x0 = (side?.clientWidth ?? 0) + 64; const y1 = size.h - 24;
+      const dx = Math.max(0, x0 - sx) - Math.max(0, sx - (size.w - 76)); const dy = Math.max(0, 44 - sy) - Math.max(0, sy - y1);
+      if (dx || dy) { userMoved.current = true; glide(); apply({ ...v, x: v.x + dx, y: v.y + dy }); }
+      return;
+    }
+    const limit = selected || partyOpen ? (dock && (compact || sx < dock.clientWidth + 40) ? size.h - dock.clientHeight - 24 : size.h) : compact ? size.h * 0.34 : size.h;
     if (sy <= limit) return;
     userMoved.current = true; glide(); apply({ ...v, y: v.y - (sy - limit) });
-  }, [selected, editing, partyOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected, editing, partyOpen, compact ? size.w : 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // roda do mouse: precisa de listener nativo (passive: false) para segurar a rolagem da página
   const zoomRef = useRef(zoomAt); zoomRef.current = zoomAt;
@@ -236,7 +259,7 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   }, []);
   // no celular tudo isso cobre o mapa: o Voltar fecha primeiro o que está mais à frente. No computador fica ao lado
   const cardOpen = map.pins.some((p) => p.id === selected); const partyCard = partyOpen && !!party; // o Desfazer pode ter tirado o marcador ou o grupo
-  useBackLayer(isNarrow() && (mode !== 'view' || partyCard || cardOpen || props.sideOpen), () => {
+  useBackLayer(compact && (mode !== 'view' || partyCard || cardOpen || props.sideOpen), () => {
     const ui = useUI.getState();
     if (ui.drawer.length) ui.drawerBack(); // girou a tela com a ficha aberta: ela está na frente
     else if (props.sideOpen) props.onEsc();
@@ -267,8 +290,13 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   // ---- gestos: tudo passa pelo palco, então arrastar ou pinçar a partir de um marcador também move o mapa ----
   const ptrs = useRef(new Map<number, Pt>());
   type Gest = { kind: 'pan'; s: Pt; v: View; moved: boolean; pin?: MapPin; party?: boolean } | { kind: 'pinch'; d0: number; m0: Pt; v: View }
-    | { kind: 'pin'; pin: MapPin; s: Pt; moved: boolean; last: Pt };
+    | { kind: 'pin'; pin: MapPin; s: Pt; moved: boolean; last: Pt; held?: boolean };
   const gest = useRef<Gest | null>(null);
+  const hold = useRef(0);
+  useEffect(() => () => clearTimeout(hold.current), []);
+  // saiu da ferramenta com o dedo ainda no marcador: solta sem mudar nada
+  useEffect(() => { clearTimeout(hold.current); if (gest.current?.kind === 'pin') { gest.current = null; setDragPos(null); } }, [mode, editing]);
+  const byFinger = useRef(false); // o último toque no mapa foi com o dedo (há notebook com tela de toque)
   const movable = (p: MapPin) => mode === 'pin' || editing === p.id;
 
   /** Alvos de toque são maiores que o desenho e podem se sobrepor: vale o mais perto do dedo. */
@@ -284,7 +312,25 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
     setTripRaw(t); setHover(null);
     if (t === 'range') { setRadius(firstRadius(map, campaign.travel, W, H)); if (!center && party) setCenter(partyStop()); }
   };
-  const click = (l: Pt, pin?: MapPin, onParty = false) => {
+  /** O dedo caiu onde há mais de um marcador: aproxima até eles se separarem, em vez de adivinhar. Falso: não há como separar, ou não precisa. */
+  const spread = (l: Pt, pin: MapPin): boolean => {
+    const v = viewRef.current; const max = clampK(Infinity);
+    const need = (p: MapPin) => { const a = Math.hypot((p.x - pin.x) * W, (p.y - pin.y) * H); return a ? APART / a : Infinity; };
+    const near = pins.filter((p) => {
+      if (p.id === pin.id || need(p) > max || need(p) <= v.k) return false;
+      const c = pinCenter(p); return dist(l, { x: v.x + p.x * W * v.k + c.x, y: v.y + p.y * H * v.k + c.y }) < 30;
+    });
+    if (!near.length) return false;
+    const k = Math.max(...near.map(need)); const all = [pin, ...near];
+    const cx = all.reduce((s, p) => s + p.x, 0) / all.length; const cy = all.reduce((s, p) => s + p.y, 0) / all.length;
+    userMoved.current = true; glide(); onSelect(null); setPartyOpen(false); setCrowd(true);
+    if (compact && props.sideOpen) props.onEsc(); // a folha aberta esconderia os marcadores separados
+    apply({ k, x: size.w / 2 - cx * W * k, y: size.h / 2 - cy * H * k });
+    return true;
+  };
+  const click = (l: Pt, pin?: MapPin, onParty = false, byTouch = false) => {
+    setCrowd(false);
+    if (byTouch && pin && !bare && mode === 'view' && pin.id !== selected && spread(l, pin)) return;
     if (pin && (mode === 'view' || mode === 'pin')) { pick(pin); return; }
     const n = pin ? { x: pin.x, y: pin.y } : toNorm(l); // medir a partir de um marcador usa o ponto exato dele
     if (mode === 'view') { onSelect(null); setPartyOpen(false); return; }
@@ -304,11 +350,22 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   const down = (e: React.PointerEvent) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if ((e.target as HTMLElement).closest('.atlas-dock, .atlas-scale-form, .atlas-zoombar')) return;
-    const p = local(e); const pin = pinUnder(e.target, p);
+    const p = local(e); const pin = pinUnder(e.target, p); const byTouch = e.pointerType === 'touch'; byFinger.current = byTouch;
+    clearTimeout(hold.current);
     stage.current!.setPointerCapture(e.pointerId);
     ptrs.current.set(e.pointerId, p);
     if (ptrs.current.size === 1) {
-      gest.current = pin && movable(pin) ? { kind: 'pin', pin, s: p, moved: false, last: pin } : { kind: 'pan', s: p, v: viewRef.current, moved: false, pin, party: !!(e.target as HTMLElement).closest('.atlas-party') };
+      gest.current = pin && movable(pin) && !byTouch ? { kind: 'pin', pin, s: p, moved: false, last: pin } : { kind: 'pan', s: p, v: viewRef.current, moved: false, pin, party: !!(e.target as HTMLElement).closest('.atlas-party') };
+      // com o dedo, deslizar a partir de um marcador move o mapa; para levar o marcador, é preciso segurar
+      if (byTouch && pin && movable(pin)) {
+        const g = gest.current;
+        hold.current = window.setTimeout(() => {
+          if (gest.current !== g || g.moved || ptrs.current.size !== 1) return;
+          gest.current = { kind: 'pin', pin, s: [...ptrs.current.values()][0], moved: false, last: pin, held: true };
+          setDragPos({ id: pin.id, x: pin.x, y: pin.y });
+          try { navigator.vibrate?.(15); } catch { /* sem vibração */ }
+        }, HOLD);
+      }
     } else if (ptrs.current.size === 2) {
       const [a, b] = [...ptrs.current.values()];
       setDragPos(null);
@@ -330,7 +387,9 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
       apply({ k, x: m.x - ix * k, y: m.y - iy * k });
       return;
     }
-    if (!g.moved && dist(p, g.s) < 5) return;
+    const byTouch = e.pointerType === 'touch'; // o dedo treme mais que o mouse
+    if (!g.moved && dist(p, g.s) < (byTouch ? (g.kind === 'pin' ? 3 : 10) : 5)) return;
+    if (!g.moved && byTouch) g.s = p; // sem isso o mapa daria um salto ao começar
     g.moved = true;
     if (g.kind === 'pan') { userMoved.current = true; apply({ ...g.v, x: g.v.x + p.x - g.s.x, y: g.v.y + p.y - g.s.y }); return; }
     const v = viewRef.current; // anda o mesmo que o dedo andou: o marcador não pula para debaixo dele
@@ -339,10 +398,12 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   };
   const up = (e: React.PointerEvent, cancel = false) => {
     if (!ptrs.current.delete(e.pointerId)) return;
+    clearTimeout(hold.current);
     const g = gest.current;
     if (g && g.kind !== 'pinch' && !ptrs.current.size && !cancel) {
-      if (!g.moved) { if (g.kind === 'pan' && g.party && mode === 'view') showParty(); else click(local(e), g.pin, g.kind === 'pan' && g.party); }
-      else if (g.kind === 'pin') props.onMovePin(g.pin.id, g.last.x, g.last.y);
+      if (!g.moved && g.kind === 'pin' && g.held) { /* pegou e soltou no lugar: nada muda */ } else if (!g.moved) { if (g.kind === 'pan' && g.party && mode === 'view') showParty(); else click(local(e), g.pin, g.kind === 'pan' && g.party, e.pointerType === 'touch'); }
+      // o dedo que só tremeu não mudou nada de lugar
+      else if (g.kind === 'pin' && (!g.held || Math.hypot((g.last.x - g.pin.x) * W, (g.last.y - g.pin.y) * H) * viewRef.current.k >= 4)) props.onMovePin(g.pin.id, g.last.x, g.last.y, g.held);
     }
     if (ptrs.current.size === 1) { const [p] = [...ptrs.current.values()]; gest.current = { kind: 'pan', s: p, v: viewRef.current, moved: true }; }
     else if (!ptrs.current.size) { gest.current = null; setDragPos(null); }
@@ -390,9 +451,9 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   const pickJump = (v: boolean) => { setJump(v); localStorage.setItem('grimorio:map-click', v ? 'mental' : 'cartao'); };
 
   // no computador o painel de Medir vai para a coluna ao lado: por cima, taparia o caminho
-  const beside = !fs && !isNarrow() ? props.panel : null;
+  const beside = !fs && !compact ? props.panel : null;
   const tripPanel = mode === 'measure' && W > 0 && (
-          <TripPanel docked={!beside} map={map} W={W} H={H} trip={trip} setTrip={setTrip} stops={pts} onUndo={() => setPts((l) => l.slice(0, -1))} onClear={() => setPts([])}
+          <TripPanel docked={!beside} compact={compact} map={map} W={W} H={H} trip={trip} setTrip={setTrip} stops={pts} onUndo={() => setPts((l) => l.slice(0, -1))} onClear={() => setPts([])}
             center={center} radius={radius} setRadius={setRadius} near={bare ? [] : pins.flatMap((p) => { const name = pinName(p, byId, maps); return name ? [{ id: p.id, name, at: { x: p.x * W, y: p.y * H } }] : []; })}
             party={!!party} onFromParty={() => setPts([partyStop()])} onScale={() => setMode('scale')}
             onMoveParty={() => { const end = pts.at(-1)!; const old = party; props.onParty({ x: end.x / W, y: end.y / H }); setPts([]); if (old) toast(`O grupo chegou${end.name ? ` a ${end.name}` : ' ao fim do caminho'}.`, 'ok', { label: 'Desfazer', run: () => props.onParty({ x: old.x, y: old.y }) }); }} />
@@ -402,9 +463,10 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
     ? <>Toque onde fica <strong>{placing.name}</strong>.{placing.left > 0 && ` ${placing.left === 1 ? 'Falta mais 1' : `Faltam mais ${placing.left}`}.`}</>
     : mode === 'party' ? <>Toque onde o grupo está agora.{props.partyAway && <> Hoje ele está em <strong>{props.partyAway.name}</strong>.</>}</>
     : mode === 'pin'
-    ? (series ? <>Toque em cada lugar. {placed > 0 && <strong>{plural(placed, 'marcador posto', 'marcadores postos')}.</strong>}</> : 'Toque no lugar do mapa. Arraste um marcador para mudá-lo de lugar.')
+    ? (series ? <>Toque em cada lugar. {placed > 0 && <strong>{plural(placed, 'marcador posto', 'marcadores postos')}.</strong>}</> : isTouch() ? 'Toque no lugar do mapa. Para mudar um marcador, segure nele.' : `Toque no lugar do mapa. Arraste um marcador para mudá-lo de lugar${hasTouch() ? ' (com o dedo, segure antes)' : ''}.`)
     : mode === 'measure' ? (trip === 'range' ? 'Toque no centro do alcance e escolha o raio no painel.' : pts.length ? 'Toque no próximo ponto do caminho. Arraste para mover o mapa.' : 'Toque nos pontos do caminho, um por um.')
       : mode === 'scale' ? 'Toque nas duas pontas de um trecho de tamanho conhecido, como a régua desenhada no mapa.'
+        : crowd ? <><strong>Havia marcadores juntos aqui.</strong> Agora toque no que você quer.</>
         : bare ? <><strong>{plural(nPins, 'marcador escondido', 'marcadores escondidos')}.</strong> Nada foi apagado.</>
           : nHidden ? <><strong>{pins.length} de {nPins} à mostra.</strong> Os outros estão só escondidos pelo filtro.</>
           : nPins ? (jump ? 'Toque num marcador para ver no mapa mental.' : 'Toque num marcador para ver o que há ali.')
@@ -458,6 +520,7 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
 
       <div
         ref={stage} className={`atlas-stage mode-${mode}`} tabIndex={0}
+        onContextMenu={(e) => { if (isTouch() || byFinger.current) e.preventDefault(); }} // segurar é para pegar o marcador, não para abrir o menu do navegador
         aria-label={`Mapa ${map.name}. Use + e − para zoom, setas para mover, 0 para ajustar. Com uma ferramenta ligada, Enter marca o centro.`}
         onPointerDown={down} onPointerMove={move} onPointerUp={(e) => up(e)} onPointerCancel={(e) => up(e, true)}
         onPointerLeave={() => setHover(null)} onKeyDown={onKey}
@@ -492,8 +555,8 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
           <Btn size="sm" variant="ghost" className="no-touch" icon={<ZoomIn size={16} />} onClick={() => zoomAt(1.25)} aria-label="Aproximar" title="Aproximar (+)" />
           <Btn size="sm" variant="ghost" className="no-touch" icon={<ZoomOut size={16} />} onClick={() => zoomAt(0.8)} aria-label="Afastar" title="Afastar (−)" />
           <Btn size="sm" variant="ghost" icon={<Fullscreen size={16} />} onClick={() => { glide(); fit(); }} aria-label="Ver o mapa inteiro" title="Ver o mapa inteiro (0)" />
-          <Btn size="sm" variant="ghost" icon={fs ? <Minimize size={16} /> : <Maximize size={16} />} onClick={toggleFs}
-            aria-label={fs ? 'Sair da tela cheia' : 'Tela cheia'} title={fs ? 'Sair da tela cheia' : 'Tela cheia'} />
+          {document.fullscreenEnabled && <Btn size="sm" variant="ghost" icon={fs ? <Minimize size={16} /> : <Maximize size={16} />} onClick={toggleFs}
+            aria-label={fs ? 'Sair da tela cheia' : 'Tela cheia'} title={fs ? 'Sair da tela cheia' : 'Tela cheia'} />} {/* o iPhone não oferece tela cheia a sites */}
         </div>
 
         {!beside && tripPanel}

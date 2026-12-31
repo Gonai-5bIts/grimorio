@@ -16,7 +16,8 @@ import { save, saved, settled } from '../lib/save';
 import { fmtNum, plural } from '../lib/format';
 import { newStep } from '../lib/history';
 import { shrinkImage } from '../lib/image';
-import { isNarrow, isTouch } from '../lib/device';
+import { COMPACT, hasTouch, isCompact, isTouch } from '../lib/device';
+import { useMedia } from '../lib/narrow';
 import { replaceUrl } from '../lib/layers';
 import { cleanLook, colorFor, DEFAULT_BRUSH, isFiltering, isHex, nextText, NO_FILTER, passes, pinName, pinTitle, type Brush, type PinFilter } from '../lib/pins';
 import { norm } from '../lib/search';
@@ -210,8 +211,10 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
   const [selected, setSelected] = useState<Id | null>(null);
   const [edit, setEdit] = useState<{ id: Id; start: 'ligar' | 'criar' | null } | null>(null);
   const [goTo, setGoTo] = useState<{ id: Id } | null>(null);
-  const [help, setHelp] = useState(() => !isNarrow() && localStorage.getItem('grimorio:map-help') !== '1');
-  const [measuring, setMeasuring] = useState(false); // Medir usa a coluna ao lado do mapa
+  const [help, setHelp] = useState(() => !isCompact() && localStorage.getItem('grimorio:map-help') !== '1');
+  const compact = useMedia(COMPACT);
+  const [measureOn, setMeasureOn] = useState(false);
+  const measuring = measureOn && !compact; // no computador, Medir usa a coluna ao lado do mapa; girar um tablet pode mudar isso
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const [sheet, setSheet] = useState(false); // tela estreita: a lateral vira uma folha
   const [brush, setBrushRaw] = useState<Brush>(() => readBrush(d.campaign.id));
@@ -227,6 +230,14 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
   // para listas, passe uma função: ela parte do que está no banco, e duas edições seguidas não se atropelam
   const up = (patch: Patch<CampaignMap>) => saved(() => updateMap(m.id, patch));
   const setPin = (id: Id, patch: Partial<MapPin>) => up((c) => ({ pins: c.pins.map((p) => (p.id === id ? { ...p, ...patch } : p)) }));
+  /** Com o dedo é fácil mudar sem querer: avisa e oferece a volta. */
+  const movePin = async (id: Id, x: number, y: number, byTouch?: boolean) => {
+    const old = m.pins.find((p) => p.id === id);
+    if (!(await setPin(id, { x, y })) || !byTouch || !old) return;
+    const text = 'Marcador mudou de lugar.'; const ui = useUI.getState();
+    ui.toasts.filter((t) => t.text === text).forEach((t) => ui.dismissToast(t.id)); // só o último: vários avisos cobririam o mapa
+    toast(text, 'ok', { label: 'Desfazer', run: () => void setPin(id, { x: old.x, y: old.y }) });
+  };
   // chegou pela ficha ou voltou do mapa mental: ?marcador=<id>
   useEffect(() => {
     if (route.sub !== m.id) return;
@@ -334,7 +345,7 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
     if (!(await up((c) => ({ pins: [...c.pins, n] })))) return;
     if (next && brush.look.text === next) setBrush({ ...brush, look: { ...brush.look, text: nextText(next) } }); // a série segue daqui
     setFresh(n.id); openEditor(n.id);
-    toast('Marcador duplicado. Arraste o novo para o lugar dele.');
+    toast(`Marcador duplicado. ${isTouch() ? 'Segure e arraste' : 'Arraste'} o novo para o lugar dele${!isTouch() && hasTouch() ? ' (com o dedo, segure antes)' : ''}.`);
   };
   const deletePin = async (old: MapPin) => {
     let p = old; // como está no banco: "Desfazer" devolve até o texto digitado um instante antes
@@ -409,9 +420,9 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
             <MapViewer
               ref={viewer} map={m} image={image} maps={maps} selected={selected} onSelect={(id) => { setSelected(id); if (id) { setEdit(null); setSheet(false); } }}
               editing={editingPin?.id ?? null} fresh={fresh} goTo={goTo} brush={brush} autoBrush={DEFAULT_BRUSH} onBrush={setBrush}
-              onAddPin={addPin} onMovePin={(id, x, y) => setPin(id, { x, y })} onAct={act} onSaveScale={(scale) => up({ scale })} onEsc={closeSide} sideOpen={!!editingPin || help || sheet}
-              helpOn={help && !editingPin} onHelp={() => { if (measuring) viewer.current?.setMode('view'); setSelected(null); setSheet(false); if (help && !editingPin) closeHelp(); else { setEdit(null); setHelp(true); } }}
-              onMode={(x) => { if (x !== 'pin') setQueue([]); setMeasuring(x === 'measure' && !isNarrow()); if (x === 'measure') setEdit(null); }} panel={slot} placing={queue.length ? { name: d.byId.get(queue[0])?.name ?? '…', left: queue.length - 1 } : null} onSkip={next}
+              onAddPin={addPin} onMovePin={movePin} onAct={act} onSaveScale={(scale) => up({ scale })} onEsc={closeSide} sideOpen={!!editingPin || (help && !(measureOn && compact)) || sheet}
+              helpOn={help && !editingPin} onHelp={() => { if (measureOn) viewer.current?.setMode('view'); setSelected(null); setSheet(false); if (help && !editingPin) closeHelp(); else { setEdit(null); setHelp(true); } }}
+              onMode={(x) => { if (x !== 'pin') setQueue([]); setMeasureOn(x === 'measure'); if (x === 'measure') setEdit(null); }} panel={slot} placing={queue.length ? { name: d.byId.get(queue[0])?.name ?? '…', left: queue.length - 1 } : null} onSkip={next}
               filter={filter} onFilter={setFilter} onKnown={(id, known) => setPin(id, { known })}
               party={partyMap?.id === m.id ? d.campaign.party! : null} partyAway={partyMap && partyMap.id !== m.id ? partyMap : null} onParty={setParty}
               onPartyAway={() => { if (!partyMap) return; if (partyMap.id === m.id) setGoTo({ id: PARTY }); else { leaveFs(); go(d.campaign.id, 'mapas', partyMap.id, { grupo: '1' }); } }}
@@ -423,7 +434,7 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
           {over && <div className="atlas-drop-veil" aria-hidden><ImagePlus size={28} /> Solte a imagem ou o link aqui</div>}
         </section>
 
-        <aside ref={side} className={`atlas-side ${editingPin || help || sheet ? 'open' : ''}`} aria-label="Detalhes do mapa">
+        <aside ref={side} className={`atlas-side ${editingPin || (help && !(measureOn && compact)) || sheet ? 'open' : ''}`} aria-label="Detalhes do mapa">
           {measuring && image ? <div ref={setSlot} className="trip-slot" /> : editingPin ? (
             <PinEditor key={editingPin.id} p={editingPin} m={m} maps={maps} start={edit!.start} fresh={fresh === editingPin.id}
               onChange={(patch) => setPin(editingPin.id, patch)}
