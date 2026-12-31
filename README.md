@@ -25,6 +25,7 @@ npm test         # testes da camada de dados
 - **Sessões**: objetivos e eventos planejados (planejado/realizado/adiado), preparação, vínculos, resumo, destaques e "trazer pendências" da sessão anterior.
 - **Linha do tempo** dos eventos, em ordem manual (setas), com filtro por categoria.
 - **Modo mesa**: roteiro da sessão com status, registro ao vivo com hora, elementos em cena e consulta rápida. Os segredos ficam cobertos até um toque, com botão Revelar ao lado. A ficha abre para leitura (só o preenchido, segredos no topo) e Encerrar leva ao resumo, que pode começar pelo registro ao vivo.
+- **Iniciativa** (no Modo mesa, sem regra de sistema): monta a ordem com os personagens em cena ou com nomes soltos, arruma pelo número (maior ou menor primeiro), conta as rodadas e mostra de quem é a vez. Cada um tem uma anotação livre (vida, condição) e pode ficar fora sem sair da lista. Fica guardada na sessão e vai junto no arquivo da campanha. No celular, a vez e o botão Próximo ficam presos no alto, em qualquer aba.
 - **Desfazer/refazer** (Ctrl+Z / Ctrl+Y ou botões no topo), incluindo exclusões com tudo que elas levaram junto. Dentro de um campo de texto vale o desfazer do próprio campo.
 - **Imprimir / PDF** da ficha pelo botão de impressora (em tablet, dentro dos três pontos).
 - **Lembrete de exportação** quando a campanha mudou e a última cópia tem mais de 7 dias.

@@ -45,7 +45,7 @@ function toText(v: unknown, sep = '\n'): string {
 }
 
 const ENTITY_KEYS = new Set(['id', 'campaignId', 'kind', 'name', 'category', 'image', 'summary', 'fields', 'content', 'secret', 'secrets', 'customFields', 'tags', 'favorite', 'parentId', 'pos', 'createdAt', 'updatedAt']);
-const SESSION_KEYS = new Set(['id', 'campaignId', 'number', 'title', 'date', 'status', 'items', 'prep', 'notes', 'summary', 'highlights', 'linkedIds', 'createdAt', 'updatedAt']);
+const SESSION_KEYS = new Set(['id', 'campaignId', 'number', 'title', 'date', 'status', 'items', 'prep', 'notes', 'summary', 'highlights', 'linkedIds', 'turns', 'createdAt', 'updatedAt']);
 const ROOT_KEYS = new Set(['format', 'version', 'exportedAt', 'guiaParaIA', 'mapaMental', 'campaign', 'entities', 'relationships', 'sessions', 'maps']);
 const FIELD_WORDS: Record<string, string[]> = {
   age: ['idade'], occupation: ['profissao', 'job', 'role', 'papel'], locationId: ['location', 'local', 'localizacao', 'onde'], appearance: ['aparencia'],

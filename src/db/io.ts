@@ -15,6 +15,7 @@ import { aiGuide } from '../lib/ai-guide';
 import { parseLoose } from '../lib/loose-json';
 import { norm } from '../lib/search';
 import { cleanTravel } from '../lib/travel';
+import { cleanTurns } from '../lib/turns';
 import { cleanKnown, cleanLook, cleanStyles, isHex } from '../lib/pins';
 import { repairFile, type ImportNote } from './repair';
 import { describeMindMap, isColumnTable, layoutMindMap, pairKey, placeMissing } from '../lib/mindmap';
@@ -108,6 +109,7 @@ function sanitizeEntity(e: Record<string, any>, now: number): Entity {
 }
 
 function sanitizeSession(s: Record<string, any>, i: number, now: number): Session {
+  const turns = cleanTurns(s.turns, uid);
   return {
     id: str(s.id) || uid(), campaignId: str(s.campaignId), number: num(s.number, i + 1), title: str(s.title, `Sessão ${i + 1}`),
     date: str(s.date), status: s.status === 'done' ? 'done' : 'planned',
@@ -116,7 +118,7 @@ function sanitizeSession(s: Record<string, any>, i: number, now: number): Sessio
       status: ITEM_STATUS.includes(it.status) ? it.status : 'planned',
     }))),
     prep: str(s.prep), notes: str(s.notes), summary: str(s.summary), highlights: str(s.highlights),
-    linkedIds: strArr(s.linkedIds), createdAt: time(s.createdAt, now), updatedAt: time(s.updatedAt, now),
+    linkedIds: strArr(s.linkedIds), ...(turns ? { turns } : {}), createdAt: time(s.createdAt, now), updatedAt: time(s.updatedAt, now),
   };
 }
 
@@ -317,6 +319,7 @@ async function importCampaignRaw(data: CampaignExport, nameSuffix: string, into?
   const sessions = data.sessions.map((s) => ({
     ...s, id: sessionIds.get(s.id)!, campaignId,
     linkedIds: s.linkedIds.map((x) => map.get(x)).filter(Boolean) as Id[],
+    ...(s.turns ? { turns: { ...s.turns, list: s.turns.list.map((f) => ({ ...f, entityId: m(f.entityId) })) } } : {}),
   }));
 
   const { coverImage, ...campaign } = data.campaign;

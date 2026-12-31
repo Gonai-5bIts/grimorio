@@ -106,6 +106,20 @@ export interface SessionItem {
   status: ItemStatus;
 }
 
+/** Participante da ordem de iniciativa. */
+export interface Fighter {
+  id: Id;
+  name: string; // vale quando não há ficha, ou se ela for excluída
+  entityId: Id | null;
+  init: number | null;
+  note: string; // vida, condição: texto livre
+  loose?: boolean; // número digitado que ainda não mudou a pessoa de lugar (a página fechou no meio)
+  out?: boolean; // continua na lista, mas não tem turno
+  copy?: number; // "Goblin 2": o número de quem entrou com nome repetido
+}
+/** Ordem de iniciativa. A ordem da lista é a que vale (lib/turns.ts). */
+export interface Turns { round: number; at: Id | null; list: Fighter[]; low?: boolean } // at: de quem é a vez; low: o menor número age primeiro
+
 export interface Session {
   id: Id;
   campaignId: Id;
@@ -119,6 +133,7 @@ export interface Session {
   summary: string;
   highlights: string;
   linkedIds: Id[];
+  turns?: Turns | null; // iniciativa em andamento
   createdAt: number;
   updatedAt: number;
 }

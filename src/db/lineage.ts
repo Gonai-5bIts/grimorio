@@ -58,11 +58,13 @@ export function coreOf(d: CampaignExport): string {
     for (const f of KINDS[e.kind].fields) if (f.ref && fields[f.key]) fields[f.key] = refs.get(fields[f.key]) ?? '';
     return [JSON.stringify(canon({ ...e, fields: null })), JSON.stringify(Object.entries(fields).filter(([, x]) => x).sort(([a], [b]) => (a < b ? -1 : 1)))].join();
   };
+  // de quem é a vez conta como mudança; vale o lugar na lista, porque o id pode mudar na importação
+  const turnOf = (s: CampaignExport['sessions'][number]) => { const i = s.turns?.list.findIndex((f) => f.id === s.turns!.at) ?? -1; return i < 0 ? [] : [i]; };
   const rows = (list: string[]) => hash(list.map(hash).sort().join());
   return hash([
     JSON.stringify(canon(d.campaign)), rows(d.entities.map(entity)),
     rows(d.relationships.filter((r) => refs.has(r.sourceId) && refs.has(r.targetId)).map((r) => JSON.stringify(canon(r)))),
-    rows(d.sessions.map((s) => JSON.stringify(canon(s)))), rows((d.maps ?? []).map((m) => JSON.stringify(canon(m)))),
+    rows(d.sessions.map((s) => JSON.stringify([canon(s), ...turnOf(s)]))), rows((d.maps ?? []).map((m) => JSON.stringify(canon(m)))),
   ].join());
 }
 /** Onde está cada cartão do mapa mental. Os sem lugar ficam de fora: o app acha um para eles sozinho. */

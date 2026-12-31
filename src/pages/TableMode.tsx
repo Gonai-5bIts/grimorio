@@ -19,6 +19,7 @@ import { Markdown } from '../lib/markdown';
 import { searchAll } from '../lib/search';
 import { Avatar, Btn, Empty, KindChip } from '../components/ui';
 import { Segmented } from '../components/motion';
+import { TurnBar, TurnOrder } from '../components/TurnOrder';
 import { SessionSecrets, sessionSecrets, Veil } from '../components/Secrets';
 
 const STATUS: Record<ItemStatus, { label: string; icon: typeof Check; next: ItemStatus }> = {
@@ -31,7 +32,7 @@ const STATUS: Record<ItemStatus, { label: string; icon: typeof Check; next: Item
 type Tab = 'roteiro' | 'registro' | 'cena' | 'consulta';
 const TABS: [Tab, string, string][] = [
   ['roteiro', 'Roteiro', 'O que você planejou, a preparação e o fim da sessão'], ['registro', 'Registro', 'Anotar o que acontece, com a hora'],
-  ['cena', 'Em cena', 'Quem e o que está na cena, com os segredos'], ['consulta', 'Consulta', 'Achar qualquer ficha pelo nome'],
+  ['cena', 'Em cena', 'Quem e o que está na cena, com os segredos e a iniciativa'], ['consulta', 'Consulta', 'Achar qualquer ficha pelo nome'],
 ];
 const TAB_KEY = 'grimorio:mesa-aba';
 const lastTab = (): Tab => { try { const t = sessionStorage.getItem(TAB_KEY); return TABS.find(([k]) => k === t)?.[0] ?? 'roteiro'; } catch { return 'roteiro'; } };
@@ -166,6 +167,7 @@ function Table({ s }: { s: Session }) {
           <Segmented label="Partes do Modo mesa">
             {TABS.map(([t, name, tip]) => <button key={t} type="button" aria-pressed={tab === t} title={tip} onClick={() => show(t)}>{name}{mark[t]}</button>)}
           </Segmented>
+          <TurnBar s={s} />
         </div></>
       )}
 
@@ -205,6 +207,7 @@ function Table({ s }: { s: Session }) {
         </div>
 
         <div className="stack">
+          <div className="turns-slot" data-tab="cena" hidden={off('cena')}><TurnOrder s={s} scene={scene} bar={!narrow} visible={!off('cena')} /></div>
           <section className="panel" data-tab="cena" hidden={off('cena')}>
             <div className="row gap-sm"><h2 className="grow">Em cena</h2>
               {anyVeil && <Btn size="sm" variant="ghost" icon={secrets ? <EyeOff size={14} /> : <Eye size={14} />} aria-pressed={secrets} onClick={() => setSecrets(!secrets)}>{secrets ? 'Cobrir segredos' : 'Descobrir segredos'}</Btn>}

@@ -126,6 +126,16 @@ const owners = (c: Change): [TableName, Id][] => {
   return [['campaigns', b.campaignId]];
 };
 
+/** Iniciativa: passar a vez não entra no histórico. Desfazer outra coisa não pode levar a vez de volta, remontar pela
+ *  metade uma ordem já encerrada, nem trocar por ela a que foi montada depois. */
+function turnMovedOn(path: string, wrote: unknown, before: any, cur: any): boolean {
+  if (path === 'turns') return !!before.turns && !same(cur.turns, wrote);
+  if (!path.startsWith('turns.')) return false;
+  return !cur.turns || (!Array.isArray(wrote) && !same(Dexie.getByKeyPath(cur, path), wrote));
+}
+
+const onlyDate = (paths: Map<string, unknown>) => [...paths.keys()].every((k) => k === 'updatedAt');
+
 async function apply(step: Step): Promise<Step> {
   return withoutHistory(() => db.transaction('rw', [db.entities, db.images, db.maps, db.mapImages, db.relationships, db.sessions, db.campaigns], async () => {
     const inverse: Change[] = [];
@@ -137,10 +147,12 @@ async function apply(step: Step): Promise<Step> {
         const next = structuredClone(cur);
         const after = new Map<string, unknown>();
         for (const [path, v] of c.after) {
+          if (turnMovedOn(path, v, c.before, cur)) continue;
           const back = structuredClone(revert(Dexie.getByKeyPath(c.before, path), v, Dexie.getByKeyPath(cur, path)));
           Dexie.setByKeyPath(next, path, back);
           after.set(path, back);
         }
+        if (onlyDate(after)) continue; // nada voltou: a data da edição sozinha não conta
         inverse.push({ table: c.table, key: c.key, before: structuredClone(cur), after });
         await t.put(next);
         continue;
@@ -188,9 +200,10 @@ export async function undoable(campaignId: Id, fn: () => Promise<unknown>): Prom
     st.undo.splice(i, 1);
     let back: Step;
     try { back = await apply(step); } catch (e) { st.undo.splice(i, 0, step); throw e; }
-    if (back.changes.length) st.redo.push(back);
+    const did = back.changes.length > 0;
+    if (did) st.redo.push(back);
     notify();
-    return back.changes.length ? 'done' : 'gone';
+    return did ? 'done' : 'gone';
   };
 }
 

@@ -38,7 +38,7 @@ Esta campanha é sua para fuçar. Mude, apague, estrague: dá para pôr outra ig
 - **Mapa mental:** veja quem se liga a quem. Arraste de uma ficha até outra para criar uma ligação.
 - **Mapas:** o da costa abre o da cidade e o da [[Ruína da Chama]]. Os números marcam um caminho.
 - **Sessões:** três já foram jogadas, com resumo, e três estão planejadas.
-- **Modo mesa:** a tela para usar durante o jogo, já com a próxima sessão montada.
+- **Modo mesa:** a tela para usar durante o jogo, já com a próxima sessão montada. Num combate, Montar a ordem cuida da iniciativa.
 - **Linha do tempo:** do primeiro fogo do vulcão até o que acontece se ninguém fizer nada.
 
 ## O truque das três pistas

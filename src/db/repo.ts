@@ -194,7 +194,10 @@ export async function deleteEntity(id: Id) {
     }
     const sessions = await db.sessions.where('campaignId').equals(e.campaignId).toArray();
     for (const s of sessions) {
-      if (s.linkedIds.includes(id)) await db.sessions.update(s.id, { linkedIds: s.linkedIds.filter((x) => x !== id) });
+      const patch: Partial<Session> = {};
+      if (s.linkedIds.includes(id)) patch.linkedIds = s.linkedIds.filter((x) => x !== id);
+      if (s.turns?.list.some((f) => f.entityId === id)) patch.turns = { ...s.turns, list: s.turns.list.map((f) => (f.entityId === id ? { ...f, entityId: null, name: e.name } : f)) }; // o combate segue, só com o nome
+      if (Object.keys(patch).length) await db.sessions.update(s.id, patch);
     }
     await db.entities.delete(id);
     await touchCampaign(e.campaignId);

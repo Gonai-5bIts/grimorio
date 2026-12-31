@@ -209,8 +209,8 @@ export function AutoText({
   const ta = el; const area = multiline || wrap;
   useEffect(() => { // altura automática
     const el = ta.current; if (!el || type) return;
+    if (!area) { if (el.offsetWidth) fit(el); return; } // numa aba escondida mediria zero, e o campo de uma linha ficaria espremido
     fit(el);
-    if (!area) return;
     const ro = watchWidth(); ro.observe(el); // avisa também ao começar: a largura inicial entra por aí, sem medir campo por campo
     return () => ro.unobserve(el);
   }, [v, area, type]);
