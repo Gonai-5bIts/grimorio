@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowDownUp, ArrowUp, ChevronLeft, ChevronRight, CircleHelp, Eraser, MoreVertical, Play, Plus, Swords, Trash2, Undo2, UserMinus, Users } from 'lucide-react';
-import type { Entity, Fighter, Session, Turns } from '../db/types';
+import type { Entity, Fighter, Id, Session, Turns } from '../db/types';
 import { uid, updateSession } from '../db/repo';
 import { useCampaign } from '../lib/campaign';
 import { hasKeyboard, isIOS, isTouch } from '../lib/device';
@@ -14,7 +14,8 @@ import { Menu } from './Menu';
 import { AutoText, Avatar, Btn } from './ui';
 
 /** Muda a ordem a partir do que está gravado agora: dois toques seguidos valem por dois. */
-const change = (s: Session, fn: (t: Turns) => Turns) => updateSession(s.id, (c) => (c.turns ? { turns: fn(c.turns) } : {}));
+type Where = Pick<Session, 'id' | 'campaignId'>;
+const change = (s: Where, fn: (t: Turns) => Turns) => updateSession(s.id, (c) => (c.turns ? { turns: fn(c.turns) } : {}));
 
 // Números digitados que ainda não puseram a pessoa no lugar dela.
 const waiting = new Set<() => void>();
@@ -59,15 +60,18 @@ export function TurnBar({ s }: { s: Session }) {
 const KEYPAD = isIOS() ? 'text' : 'numeric';
 
 /** O número da iniciativa. Grava enquanto se digita, mas só muda a pessoa de lugar ao sair do campo: a linha não foge do dedo. */
-function InitInput({ s, f, name }: { s: Session; f: Fighter; name: string }) {
+function InitInput({ s, f, name }: { s: Where; f: Fighter; name: string }) {
   const [text, setText] = useState<string | null>(null); // null: mostra o que está gravado
   const dirty = useRef<string | null>(null); const focused = useRef(false);
   const key = `vez:${f.id}`;
   const settle = () => {
     waiting.delete(run.current); const v = dirty.current; dirty.current = null; if (v === null) return;
-    flushPending(key);
+    flushPending(key); // cancela a gravação que esperava: a daqui já leva o número
     const n = readNumber(v);
-    void saved(() => change(s, (t) => place(t, f.id, n))).then((ok) => { if (ok && !focused.current) setText(null); });
+    void saved(() => change(s, (t) => place(t, f.id, n))).then((ok) => {
+      if (!ok) dirty.current ??= v; // não coube no aparelho: o número fica no campo, e sair dele tenta de novo
+      else if (!focused.current) setText(null);
+    });
   };
   const leave = useRef(settle); leave.current = settle;
   const run = useRef(() => leave.current());
@@ -75,10 +79,10 @@ function InitInput({ s, f, name }: { s: Session; f: Fighter; name: string }) {
   return (
     <input className="input turn-num" inputMode={KEYPAD} enterKeyHint="next" maxLength={7} autoComplete="off" placeholder="–" aria-label={`Iniciativa de ${name}`} title="Iniciativa: ao sair do campo, a lista se arruma"
       value={text ?? showNumber(f.init)}
-      onFocus={(e) => { focused.current = true; typing.add(run.current); setText(showNumber(f.init)); const el = e.currentTarget; requestAnimationFrame(() => el.select()); }}
+      onFocus={(e) => { focused.current = true; typing.add(run.current); if (dirty.current === null) setText(showNumber(f.init)); const el = e.currentTarget; requestAnimationFrame(() => el.select()); }}
       onChange={(e) => {
         const v = e.target.value; setText(v); dirty.current = v; waiting.add(run.current);
-        debounced(key, () => void save(() => change(s, (t) => patchFighter(t, f.id, { init: readNumber(v), loose: true }))));
+        debounced(key, () => void (dirty.current !== null && save(() => change(s, (t) => patchFighter(t, f.id, { init: readNumber(v), loose: true })))));
       }}
       onBlur={() => { focused.current = false; typing.delete(run.current); if (dirty.current === null) setText(null); else if (!pressed) settle(); }}
       onKeyDown={(e) => {
@@ -92,9 +96,10 @@ function InitInput({ s, f, name }: { s: Session; f: Fighter; name: string }) {
   );
 }
 
-function Row({ s, t, f, e, i }: { s: Session; t: Turns; f: Fighter; e?: Entity; i: number }) {
-  const openEntity = useUI((u) => u.openEntity);
-  const name = fighterName(f, e); const now = f.id === t.at;
+/** Só se refaz se algo desta linha mudou: com a lista cheia, passar a vez refaria cem linhas num celular simples. */
+const Row = memo(function Row({ sid, cid, f, e, first, last, now }: { sid: Id; cid: Id; f: Fighter; e?: Entity; first: boolean; last: boolean; now: boolean }) {
+  const openEntity = useUI((u) => u.openEntity); const s: Where = { id: sid, campaignId: cid };
+  const name = fighterName(f, e);
   const up = (fn: (x: Turns) => Turns) => void saved(() => change(s, fn));
   return (
     <li className={`turn ${now ? 'is-now' : ''} ${f.out ? 'is-out' : ''}`} aria-current={now || undefined} data-id={f.id}>
@@ -108,11 +113,12 @@ function Row({ s, t, f, e, i }: { s: Session; t: Turns; f: Fighter; e?: Entity; 
           const act = (fn: (x: Turns) => Turns) => { close(); up(fn); };
           return <>
             {!now && !f.out && <Btn variant="ghost" icon={<Play size={14} />} title="Passa a vez direto para esta pessoa" onClick={() => act((x) => ({ ...x, at: f.id }))}>Dar a vez</Btn>}
-            {i > 0 && <Btn variant="ghost" icon={<ArrowUp size={14} />} title="Age antes, sem mudar o número. Serve para empates e turnos adiados" onClick={() => act((x) => shift(x, f.id, -1))}>Subir na ordem</Btn>}
-            {i < t.list.length - 1 && <Btn variant="ghost" icon={<ArrowDown size={14} />} title="Age depois, sem mudar o número" onClick={() => act((x) => shift(x, f.id, 1))}>Descer na ordem</Btn>}
+            {!first && <Btn variant="ghost" icon={<ArrowUp size={14} />} title="Age antes, sem mudar o número. Serve para empates e turnos adiados" onClick={() => act((x) => shift(x, f.id, -1))}>Subir na ordem</Btn>}
+            {!last && <Btn variant="ghost" icon={<ArrowDown size={14} />} title="Age depois, sem mudar o número" onClick={() => act((x) => shift(x, f.id, 1))}>Descer na ordem</Btn>}
             <Btn variant="ghost" icon={f.out ? <Undo2 size={14} /> : <UserMinus size={14} />} title={f.out ? 'Volta a ter turno' : 'Continua na lista, mas a vez passa direto. Para quem caiu, fugiu ou espera'} onClick={() => act((x) => patchFighter(x, f.id, { out: !f.out }))}>{f.out ? 'Voltar ao combate' : 'Deixar fora'}</Btn>
             <Btn variant="ghost" className="danger-text" icon={<Trash2 size={14} />} title="Tira da lista. A ficha continua na campanha" onClick={() => {
               close();
+              const i = [...document.querySelectorAll<HTMLElement>('.turn')].findIndex((x) => x.dataset.id === f.id);
               void removeWithUndo(s.campaignId, `"${name}" saiu da iniciativa.`, () => change(s, (x) => remove(x, f.id))).then(() => keepFocus(() => { const b = document.querySelectorAll<HTMLElement>('.turn > .menu > .btn'); return b[Math.min(i, b.length - 1)] ?? document.querySelector<HTMLElement>('.turns .end-menu > .btn'); }));
             }}>Tirar da lista</Btn>
           </>;
@@ -120,13 +126,34 @@ function Row({ s, t, f, e, i }: { s: Session; t: Turns; f: Fighter; e?: Entity; 
       </Menu>
     </li>
   );
+}, (a, b) => a.sid === b.sid && a.first === b.first && a.last === b.last && a.now === b.now && a.e === b.e && JSON.stringify(a.f) === JSON.stringify(b.f));
+
+/** Campo de quem entra. É uma parte só dela: digitar aqui não refaz a lista. */
+function AddFighter({ s, count }: { s: Session; count: number }) {
+  const d = useCampaign(); const toast = useUI((u) => u.toast);
+  const [name, setName] = useState(''); const [num, setNum] = useState('');
+  const nameBox = useRef<HTMLInputElement>(null); const names = useId();
+  const people = useMemo(() => d.entities.filter((e) => e.kind === 'character').map((e) => <option key={e.id} value={e.name} />), [d.entities]);
+  const addOne = () => {
+    const n = name.trim(); if (!n) return;
+    if (count >= MAX_FIGHTERS) { toast(`Cabem até ${MAX_FIGHTERS} participantes.`, 'info'); return; }
+    const e = d.entities.find((x) => x.kind === 'character' && norm(x.name) === norm(n)); const init = readNumber(num);
+    setName(''); setNum(''); nameBox.current?.focus();
+    void saved(() => change(s, (x) => add(x, { id: uid(), name: e?.name ?? n, entityId: e?.id ?? null, init }))).then((ok) => { if (!ok) { setName((v) => v || n); setNum((v) => v || num); } });
+  };
+  return (
+    <form className="row gap-sm turn-add" onSubmit={(ev) => { ev.preventDefault(); addOne(); }}>
+      <input ref={nameBox} className="input grow" value={name} maxLength={120} list={names} autoComplete="off" placeholder="Quem entra? Ex.: Goblin" aria-label="Nome de quem entra na iniciativa" onChange={(ev) => setName(ev.target.value)} />
+      <datalist id={names}>{people}</datalist>
+      <input className="input turn-num" value={num} inputMode={KEYPAD} maxLength={7} autoComplete="off" placeholder="Nº" aria-label="Iniciativa de quem entra" onChange={(ev) => setNum(ev.target.value)} />
+      <Btn type="submit" size="sm" icon={<Plus size={14} />} disabled={!name.trim()}>Pôr</Btn>
+    </form>
+  );
 }
 
 /** Ordem de iniciativa da sessão. `bar`: mostra aqui de quem é a vez (na tela estreita ela fica com as abas). */
 export function TurnOrder({ s, scene, bar, visible }: { s: Session; scene: Entity[]; bar: boolean; visible: boolean }) {
-  const d = useCampaign(); const toast = useUI((u) => u.toast);
-  const [name, setName] = useState(''); const [num, setNum] = useState('');
-  const nameBox = useRef<HTMLInputElement>(null); const list = useRef<HTMLOListElement>(null); const names = useId();
+  const d = useCampaign(); const list = useRef<HTMLOListElement>(null);
   const t = s.turns;
   const people = scene.filter((e) => e.kind === 'character');
   const missing = t ? people.filter((e) => !t.list.some((f) => f.entityId === e.id)) : people;
@@ -138,7 +165,7 @@ export function TurnOrder({ s, scene, bar, visible }: { s: Session; scene: Entit
   useEffect(() => { if (s.turns?.list.some((f) => f.loose)) void saved(() => withoutHistory(() => change(s, settleLoose))); }, []); // só ao abrir a tela
   const had = useRef(!!t); const mine = useRef(false);
   useEffect(() => { // montou agora, aqui: já dá para digitar o primeiro número
-    if (t && !had.current && mine.current && hasKeyboard()) (list.current?.querySelector<HTMLInputElement>('.turn-num') ?? nameBox.current)?.focus();
+    if (t && !had.current && mine.current && hasKeyboard()) (list.current?.querySelector<HTMLInputElement>('.turn-num') ?? document.querySelector<HTMLInputElement>('.turn-add .input'))?.focus();
     had.current = !!t; if (t) mine.current = false;
   }, [t]);
   const at = t?.at; const was = useRef({ at, visible });
@@ -156,13 +183,6 @@ export function TurnOrder({ s, scene, bar, visible }: { s: Session; scene: Entit
       </section>
     );
   }
-  const addOne = () => {
-    const n = name.trim(); if (!n) return;
-    if (t.list.length >= MAX_FIGHTERS) { toast(`Cabem até ${MAX_FIGHTERS} participantes.`, 'info'); return; }
-    const e = d.entities.find((x) => x.kind === 'character' && norm(x.name) === norm(n)); const init = readNumber(num);
-    setName(''); setNum(''); nameBox.current?.focus();
-    void saved(() => change(s, (x) => add(x, { id: uid(), name: e?.name ?? n, entityId: e?.id ?? null, init }))).then((ok) => { if (!ok) { setName((v) => v || n); setNum((v) => v || num); } });
-  };
   const up = (fn: (x: Turns) => Turns) => void saved(() => change(s, fn));
   return (
     <section className="panel turns">
@@ -184,14 +204,9 @@ export function TurnOrder({ s, scene, bar, visible }: { s: Session; scene: Entit
         const row = ev.target.closest('.turn'); const top = document.querySelector('.turn-bar')?.getBoundingClientRect().bottom ?? 0;
         if (row && !pressed && row.getBoundingClientRect().top < top) row.scrollIntoView({ block: 'nearest' });
       }}>
-        {t.list.map((f, i) => <Row key={f.id} s={s} t={t} f={f} i={i} e={f.entityId ? d.byId.get(f.entityId) : undefined} />)}
+        {t.list.map((f, i) => <Row key={f.id} sid={s.id} cid={s.campaignId} f={f} first={!i} last={i === t.list.length - 1} now={f.id === t.at} e={f.entityId ? d.byId.get(f.entityId) : undefined} />)}
       </ol>
-      <form className="row gap-sm turn-add" onSubmit={(ev) => { ev.preventDefault(); addOne(); }}>
-        <input ref={nameBox} className="input grow" value={name} maxLength={120} list={names} autoComplete="off" placeholder="Quem entra? Ex.: Goblin" aria-label="Nome de quem entra na iniciativa" onChange={(ev) => setName(ev.target.value)} />
-        <datalist id={names}>{d.entities.filter((e) => e.kind === 'character').map((e) => <option key={e.id} value={e.name} />)}</datalist>
-        <input className="input turn-num" value={num} inputMode={KEYPAD} maxLength={7} autoComplete="off" placeholder="Nº" aria-label="Iniciativa de quem entra" onChange={(ev) => setNum(ev.target.value)} />
-        <Btn type="submit" size="sm" icon={<Plus size={14} />} disabled={!name.trim()}>Pôr</Btn>
-      </form>
+      <AddFighter s={s} count={t.list.length} />
       <details className="turn-help"><summary><CircleHelp size={14} /> Como funciona</summary>
         <ul className="muted small">
           <li><strong>Próximo</strong> passa a vez; depois do último, a rodada muda sozinha.</li>

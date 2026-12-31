@@ -97,6 +97,7 @@ function Table({ s }: { s: Session }) {
   const logLines = useMemo(() => s.notes.split('\n').filter((l) => l.trim()), [s.notes]);
   const logList = useMemo(() => <ul className="live-log">{[...logLines].reverse().map((l, i) => <li key={logLines.length - i}><Markdown text={l.replace(/^- /, '')} resolve={resolve} open={(e) => openEntity(e.id, true)} /></li>)}</ul>, [logLines, resolve, openEntity]);
   const prepText = useMemo(() => <Markdown text={s.prep} resolve={resolve} open={(e) => openEntity(e.id, true)} />, [s.prep, resolve, openEntity]);
+  const itemsKey = JSON.stringify(s.items); // cada gravação relê a sessão inteira: a lista é outra, mas o conteúdo costuma ser o mesmo
   const plan = useMemo(() => s.items.map((i) => {
     const st = STATUS[i.status]; const I = st.icon;
     return (
@@ -106,7 +107,7 @@ function Table({ s }: { s: Session }) {
         <span className="grow check-text">{i.text || <em className="muted">sem descrição</em>}</span>
       </li>
     );
-  }), [s.items, s.id]);
+  }), [itemsKey, s.id]);
 
   // se a gravação falhar, o texto volta para o campo, junto do que já tiver sido escrito depois
   const typed = useRef({ log, item: newItem }); typed.current = { log, item: newItem };
