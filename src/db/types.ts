@@ -138,6 +138,9 @@ export interface Session {
   updatedAt: number;
 }
 
+/** Um arquivo que foi para a IA: como a campanha estava, o que ela já escreveu depois e os ids que usou. Só textos. */
+export interface AiSend { id: Id; campaignId: Id; createdAt: number; orig: CampaignExport; view: CampaignExport; ids: [string, string][] }
+
 export interface Backup {
   id: Id;
   campaignId: Id;

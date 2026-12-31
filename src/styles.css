@@ -850,6 +850,20 @@ button.turn-name { cursor: pointer; border-radius: 6px; } button.turn-name:hover
 /* relatório de importação */
 .import-report { width: min(600px, 100%); max-height: calc(100dvh - 40px); outline: none; }
 .modal.import-report h2 svg { color: inherit; }
+.ai-panel h2 { display: flex; align-items: center; gap: 8px; } .ai-panel h2 svg { color: var(--muted); }
+.ai-steps { margin: 0; padding: 0; list-style: none; counter-reset: passo; display: flex; flex-direction: column; gap: 18px; }
+.ai-steps > li { counter-increment: passo; position: relative; padding-left: 38px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.ai-steps > li::before { content: counter(passo); position: absolute; left: 0; top: -2px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--line-2); font-size: .85rem; font-weight: 600; }
+.ai-steps .btn { margin-top: 2px; }
+.ai-paste { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; animation: rise .2s var(--ease); } .ai-paste textarea { font-size: .85rem; max-height: 40vh; }
+.ai-changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ai-change { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); }
+.ai-change > summary { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px; cursor: pointer; list-style: none; border-radius: inherit; } .ai-change > summary::-webkit-details-marker { display: none; }
+.ai-change > summary:hover { background: var(--hover); } .ai-change > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; } .ai-change > summary > svg { flex: none; color: var(--muted); }
+.ai-change > summary > .grow { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; } .ai-change .chip { flex: none; } .ai-change .ai-short { --k: var(--danger); }
+.ai-change dl { margin: 0; padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 12px; animation: rise .2s var(--ease); } .ai-change dt { font-weight: 600; margin-bottom: 3px; }
+.ai-change dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; } .ai-change .ai-before { color: var(--text-2); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); margin-bottom: 6px; }
+.modal .ai-warn { color: var(--danger-ink); overflow-wrap: anywhere; } .ai-warn svg { vertical-align: -2px; }
 .report-body { overflow-y: auto; overscroll-behavior: contain; min-height: 0; display: flex; flex-direction: column; gap: 18px; border-block: 1px solid var(--line); padding: 14px 2px; }
 .report-body h3 { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; }
 .report-body h3.lost { color: var(--danger-ink); }

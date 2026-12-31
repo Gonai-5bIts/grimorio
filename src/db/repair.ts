@@ -26,7 +26,7 @@ const KIND_WORDS: Record<EntityKind, string[]> = {
   quest: ['missao', 'missoes', 'quests', 'mission', 'missions', 'gancho', 'hook'],
   note: ['nota', 'notas', 'notes', 'anotacao', 'anotacoes', 'lore'],
 };
-const kindOf = (v: unknown): EntityKind | null => {
+export const kindOf = (v: unknown): EntityKind | null => {
   const k = typeof v === 'string' ? key(v) : '';
   return KIND_ORDER.find((x) => x === k || KIND_WORDS[x].includes(k)) ?? null;
 };

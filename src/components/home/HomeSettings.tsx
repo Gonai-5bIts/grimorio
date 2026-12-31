@@ -126,7 +126,7 @@ function Help() {
       </section>
       <section className="hs-row">
         <h3>Criar com ajuda de uma IA</h3>
-        <p className="muted small">O botão copia as instruções e um modelo de arquivo. Cole na conversa com a IA, conte a sua ideia e depois importe aqui o arquivo que ela fizer.</p>
+        <p className="muted small">O botão copia as instruções e um modelo de arquivo. Cole na conversa com a IA, conte a sua ideia e depois importe aqui o arquivo que ela fizer. Para completar uma campanha que já existe, abra as Configurações dela e use Exportar para IA.</p>
         <div className="row"><AiGuideBtn /></div>
       </section>
       <section className="hs-row">

@@ -1,6 +1,6 @@
 import { db } from './db';
 import { safeUrl, uid } from './repo';
-import {
+import { type AiSend,
   EXPORT_FORMAT, EXPORT_VERSION, type Backup, type CampaignCover, type CampaignExport, type CampaignMap, type MapImage, type Entity, type EntityImage, type Id,
   type MindTree, type MindTreeNode, type Relationship, type Session,
 } from './types';
@@ -18,6 +18,7 @@ import { cleanTravel } from '../lib/travel';
 import { cleanTurns } from '../lib/turns';
 import { cleanKnown, cleanLook, cleanStyles, isHex } from '../lib/pins';
 import { repairFile, type ImportNote } from './repair';
+import { AI_MARK, idsIn, joinParts, lightText, listChanges, looksPartial, mergeAi, newSend, textOnly, wrapLoose, type AiEdit } from './ai-edit';
 import { describeMindMap, isColumnTable, layoutMindMap, pairKey, placeMissing } from '../lib/mindmap';
 
 export async function exportCampaign(campaignId: Id): Promise<CampaignExport> {
@@ -248,7 +249,7 @@ function saidByField(a: Entity, b: Entity, label: string): boolean {
 
 /** Prepara o mapa mental de um arquivo de fora: cria as linhas que só existem na árvore e, quando não há
  *  desenho de verdade (sem posições, em colunas ou a pedido do arquivo), monta um a partir dela. */
-function prepareMindMap(data: CampaignExport): { data: CampaignExport; redrawn: boolean } {
+function prepareMindMap(data: CampaignExport, keepLayout = false): { data: CampaignExport; redrawn: boolean } {
   const tree = data.mapaMental;
   const now = Date.now();
   const byId = new Map(data.entities.map((e) => [e.id, e]));
@@ -270,24 +271,34 @@ function prepareMindMap(data: CampaignExport): { data: CampaignExport; redrawn: 
   });
   if (tree) { walk(tree.ramos, tree.centro); walk(tree.soltos, null); }
   const relationships = [...data.relationships, ...extra];
-  const redrawn = data.entities.length > 0 && (tree?.posicoes === 'automaticas' || data.entities.every((e) => !e.pos) || isColumnTable(data.entities));
+  const redrawn = !keepLayout && data.entities.length > 0 && (tree?.posicoes === 'automaticas' || data.entities.every((e) => !e.pos) || isColumnTable(data.entities));
   const pos = redrawn ? layoutMindMap(data.entities, relationships, tree?.ramos.length ? tree : null) : placeMissing(data.entities, relationships);
   return { data: { ...data, relationships, entities: data.entities.map((e) => (pos.has(e.id) ? { ...e, pos: pos.get(e.id)! } : e)) }, redrawn };
 }
 
-/** `into`: em vez de criar outra, troca o conteúdo desta. `sig` é a assinatura dela quando o backup foi feito. */
-async function importCampaignRaw(data: CampaignExport, nameSuffix: string, into?: { id: Id; sig: string }): Promise<Id> {
+/** Mantém o id de quem já é desta campanha (ou de ninguém); os outros ganham um novo. */
+async function keeper(campaignId: Id, table: 'entities' | 'sessions' | 'relationships' | 'maps', ids: Id[]) {
+  const rows = await db.table<{ campaignId: Id } | undefined>(table).bulkGet(ids); const taken = new Set(ids.filter((_, i) => rows[i] && rows[i]!.campaignId !== campaignId));
+  return (id: Id) => (isUid(id) && !taken.has(id) ? id : uid());
+}
+
+/** `into`: em vez de criar outra, troca o conteúdo desta. `sig` é a assinatura dela quando o backup foi feito.
+ *  `keep`: o arquivo saiu dela mesma, e os ids ficam. Assim uma segunda resposta da IA ainda acha as fichas. */
+async function importCampaignRaw(data: CampaignExport, nameSuffix: string, into?: { id: Id; sig: string; keep?: boolean }): Promise<Id> {
   const map = new Map<Id, Id>();
   const m = (id: Id | null | undefined) => (id ? map.get(id) ?? null : null);
   const campaignId = into?.id ?? uid();
-  data.entities.forEach((e) => map.set(e.id, uid()));
+  const fresh = () => uid();
+  const pick = (t: Parameters<typeof keeper>[1], l: { id: Id }[]) => (into?.keep ? keeper(into.id, t, l.map((x) => x.id)) : Promise.resolve(fresh));
+  const [idE, idS, idR, idM] = await Promise.all([pick('entities', data.entities), pick('sessions', data.sessions), pick('relationships', data.relationships), pick('maps', data.maps ?? [])]);
+  data.entities.forEach((e) => map.set(e.id, idE(e.id)));
   // tipos de conexão têm mapa próprio: num arquivo de fora, um tipo e um elemento podem ter o mesmo id
   const typeIds = new Map<Id, Id>();
   const relTypes = data.campaign.relationTypes.map((t) => {
-    const nid = uid(); typeIds.set(t.id, nid); return { ...t, id: nid };
+    const nid = into?.keep && isUid(t.id) ? t.id : uid(); typeIds.set(t.id, nid); return { ...t, id: nid };
   });
 
-  const sessionIds = new Map<Id, Id>(data.sessions.map((s) => [s.id, uid()]));
+  const sessionIds = new Map<Id, Id>(data.sessions.map((s) => [s.id, idS(s.id)]));
   const images: EntityImage[] = [];
   const entities: Entity[] = data.entities.map((e) => {
     const fields = { ...e.fields };
@@ -295,12 +306,12 @@ async function importCampaignRaw(data: CampaignExport, nameSuffix: string, into?
     const id = map.get(e.id)!;
     if (e.image) images.push({ id, campaignId, data: e.image, updatedAt: e.updatedAt });
     const secrets = secretsOf(e).map((x) => ({
-      ...x, id: uid(), clueIds: x.clueIds.map((c) => map.get(c)).filter(Boolean) as Id[],
+      ...x, id: into?.keep && x.id ? x.id : uid(), clueIds: x.clueIds.map((c) => map.get(c)).filter(Boolean) as Id[],
       revealedIn: x.revealedIn ? sessionIds.get(x.revealedIn) ?? null : null,
     }));
     return { ...e, id, campaignId, fields, secrets, parentId: m(e.parentId), image: '' };
   });
-  const mapIds = new Map<Id, Id>((data.maps ?? []).map((x) => [x.id, uid()]));
+  const mapIds = new Map<Id, Id>((data.maps ?? []).map((x) => [x.id, idM(x.id)]));
   const mapImages: MapImage[] = [];
   const maps: CampaignMap[] = (data.maps ?? []).map((x) => {
     const id = mapIds.get(x.id)!;
@@ -308,14 +319,14 @@ async function importCampaignRaw(data: CampaignExport, nameSuffix: string, into?
     return {
       ...x, id, campaignId, image: '', locationId: m(x.locationId),
       pins: x.pins.map((p) => ({
-        ...p, id: uid(), entityId: m(p.entityId),
+        ...p, id: into?.keep ? p.id : uid(), entityId: m(p.entityId),
         mapId: p.mapId ? mapIds.get(p.mapId) ?? null : null,
       })),
     };
   });
   const relationships = data.relationships
     .filter((r) => map.has(r.sourceId) && map.has(r.targetId))
-    .map((r) => ({ ...r, id: uid(), campaignId, sourceId: map.get(r.sourceId)!, targetId: map.get(r.targetId)!, typeId: r.typeId ? typeIds.get(r.typeId) ?? null : null }));
+    .map((r) => ({ ...r, id: idR(r.id), campaignId, sourceId: map.get(r.sourceId)!, targetId: map.get(r.targetId)!, typeId: r.typeId ? typeIds.get(r.typeId) ?? null : null }));
   const sessions = data.sessions.map((s) => ({
     ...s, id: sessionIds.get(s.id)!, campaignId,
     linkedIds: s.linkedIds.map((x) => map.get(x)).filter(Boolean) as Id[],
@@ -356,14 +367,15 @@ async function importCampaignRaw(data: CampaignExport, nameSuffix: string, into?
 const MAX_IMPORT_CHARS = 500 * 1024 * 1024;
 
 /** O que entrou, o que foi ajustado e o que ficou de fora. */
-export interface ImportReport { campaigns: number; entities: number; relationships: number; sessions: number; redrawn: number; notes: ImportNote[] }
+export interface ImportReport { campaigns: number; entities: number; relationships: number; sessions: number; redrawn: number; notes: ImportNote[]; ai?: AiEdit; /** nada entrou: só os motivos */ nothing?: boolean }
 
 /** Uma campanha daqui que é a mesma do arquivo. */
 export interface Twin { id: Id; name: string; updatedAt: number; entities: number; sessions: number; relation: Relation; sig: string; loss: Loss }
 /** O que a troca tiraria daqui sem que o texto mostre: `outside` diz que o arquivo foi mudado fora do Grimório. */
 export interface Loss { images: number; entities: number; moved: boolean; outside: boolean }
 const imagesOf = (d: CampaignExport) => d.entities.filter((e) => e.image).length + (d.maps ?? []).filter((m) => m.image).length + (d.campaign.coverImage ? 1 : 0);
-export interface ImportItem { data: CampaignExport; redrawn: boolean; twins: Twin[] }
+/** `ai`: veio de uma IA que editou uma campanha daqui; `data` já é ela com as mudanças. */
+export interface ImportItem { data: CampaignExport; redrawn: boolean; twins: Twin[]; ai?: AiEdit; send?: AiSend | null }
 export interface ReadImport { items: ImportItem[]; notes: ImportNote[] }
 /** O que fazer com cada campanha do arquivo: criar outra, trocar uma daqui, ou não trazer. */
 export type ImportChoice = { how: 'new' } | { how: 'swap'; id: Id } | { how: 'skip' };
@@ -387,27 +399,83 @@ async function twinsOf(data: CampaignExport): Promise<Twin[]> {
   return out.sort((a, b) => ORDER.indexOf(a.relation) - ORDER.indexOf(b.relation) || b.updatedAt - a.updatedAt);
 }
 
+const MAX_SENDS = 5; // conversas com IA lembradas por campanha
+async function saveSend(send: AiSend) {
+  await db.transaction('rw', [db.campaigns, db.aiSends], async () => {
+    if (!(await db.campaigns.get(send.campaignId))) return;
+    await db.aiSends.put(send);
+    const old = (await db.aiSends.where('campaignId').equals(send.campaignId).toArray()).sort((a, b) => b.createdAt - a.createdAt).slice(MAX_SENDS);
+    await db.aiSends.bulkDelete(old.map((x) => x.id));
+  });
+}
+/** O arquivo para a IA completar. Guarda os textos como estão: na volta, dá para saber quem mudou o quê. */
+export async function aiFile(id: Id): Promise<string> {
+  await settled();
+  const data = validateExport(await exportCampaign(id)); const send = newSend(uid(), id, data);
+  try { await saveSend(send); } catch (err) { console.error(err); } // sem espaço: a volta avisa que não tem com o que comparar
+  return lightText(data, send.id);
+}
+
+/** De qual campanha daqui é esta resposta? Vale onde as fichas dela moram; sem ficha conhecida, o que o arquivo diz. */
+async function aiBase(x: Record<string, any>): Promise<Id | null> {
+  const ids = idsIn(x); const rows = [...await db.entities.bulkGet(ids), ...await db.sessions.bulkGet(ids)];
+  const votes = new Map<Id, number>(); for (const r of rows) if (r) votes.set(r.campaignId, (votes.get(r.campaignId) ?? 0) + 1);
+  const best = [...votes].sort((a, b) => b[1] - a[1])[0]?.[0]; if (best) return best;
+  const said = (str(x.envio) && (await db.aiSends.get(x.envio))?.campaignId) || (x[AI_MARK] === true && str(x.campaign?.id)) || '';
+  return said && (await db.campaigns.get(said)) ? said : null;
+}
+async function readAi(x: Record<string, any>, id: Id): Promise<{ item: ImportItem; notes: ImportNote[] }> {
+  await settled();
+  const sig = await signature(id); const here = validateExport(await exportCampaign(id));
+  // com outro envio no lugar do certo, um texto antigo repetido pareceria novidade: sem ele, avisa
+  const named = str(x.envio) ? await db.aiSends.get(x.envio) : (await db.aiSends.where('campaignId').equals(id).sortBy('createdAt')).at(-1);
+  const { file, next, notes, ...found } = mergeAi(x, here, named?.campaignId === id ? named : null);
+  const now = Date.now(); const { data } = prepareMindMap(validateExport(file), true);
+  const ai: AiEdit = { ...listChanges(data, here), ...found, lost: notes.filter((n) => n.tone === 'lost') };
+  const touched = new Set(ai.changes.map((c) => c.id));
+  const stamp = <T extends { id: Id; updatedAt: number }>(l: T[]) => l.map((e) => (touched.has(e.id) ? { ...e, updatedAt: now } : e));
+  const merged = { ...data, entities: stamp(data.entities), sessions: stamp(data.sessions) };
+  const twin: Twin = { id, name: here.campaign.name, updatedAt: here.campaign.updatedAt, entities: here.entities.length, sessions: here.sessions.length, relation: 'newer', sig, loss: { images: 0, entities: 0, moved: false, outside: false } };
+  return { item: { data: merged, redrawn: false, twins: [twin], ai, send: next && { ...next, view: textOnly(validateExport(next.view)) } }, notes };
+}
+
 /** Lê e confere o arquivo (uma campanha ou um backup completo) sem gravar nada, e acha as que já existem aqui. */
 export async function readImport(text: string): Promise<ReadImport> {
   if (text.length > MAX_IMPORT_CHARS) throw new Error('Arquivo grande demais (limite de 500 MB).');
   let parsed: unknown;
-  try { parsed = JSON.parse(text); } catch { parsed = parseLoose(text); }
-  const list = Array.isArray(parsed) ? parsed : [parsed];
+  let pieces = 1;
+  try { parsed = JSON.parse(text); } catch { const all = parseLoose(text); pieces = all.length; parsed = pieces > 1 ? all.map(wrapLoose) : all[0]; }
+  parsed = wrapLoose(parsed);
+  let list = Array.isArray(parsed) ? parsed : [parsed];
   if (!list.length) throw new Error('O arquivo está vazio.');
   const notes: ImportNote[] = [];
-  const read = (x: unknown) => {
-    const fixed = repairFile(x);
-    for (const n of fixed.notes) {
+  const tell = (more: ImportNote[]) => {
+    for (const n of more) {
       const same = notes.find((y) => y.tone === n.tone && y.text === n.text);
       if (same) { same.count += n.count; same.samples.push(...n.samples); } else notes.push(n);
     }
+  };
+  const read = (x: unknown) => {
+    const fixed = repairFile(x); tell(fixed.notes);
     return prepareMindMap(validateExport(fixed.data));
   };
-  let ready: ReturnType<typeof read>[];
-  try { ready = list.map(read); } // confere tudo antes de gravar qualquer coisa
+  let ready: (ReturnType<typeof read> & Partial<ImportItem>)[] = [];
+  try { // confere tudo antes de gravar qualquer coisa
+    const bases = await Promise.all(list.map((x) => (isObj(x) && looksPartial(x) ? aiBase(x) : null)));
+    if (list.length > 1 && isObj(list[0]) && bases[0] && list.every((x, i) => isObj(x) && looksPartial(x) && (bases[i] ?? bases[0]) === bases[0])) { // uma resposta em pedaços
+      list = [joinParts(list as Record<string, any>[])]; bases.length = 1;
+    } else if (pieces > 1) { list = list.slice(0, 1); tell([{ tone: 'lost', text: 'Havia mais de um JSON no texto, e só o primeiro entrou', count: pieces - 1, samples: [] }]); }
+    for (const [i, x] of list.entries()) {
+      const base = bases[i];
+      if (base) { const r = await readAi(x as Record<string, any>, base); tell(r.notes); ready.push(r.item); continue; }
+      const lone = isObj(x) && x[AI_MARK] === true;
+      if (lone) { const { [AI_MARK]: _, envio: __, ...rest } = x; ready.push(read({ campaign: { name: 'Resposta da IA' }, ...rest })); tell([{ tone: 'lost', text: 'Este arquivo só traz os textos, e a campanha dele não está neste navegador. Para juntar os dois, importe-o onde o arquivo para a IA foi feito', count: 1, samples: [] }]); }
+      else ready.push(read(x));
+    }
+  }
   catch (err) { throw err instanceof RangeError ? new Error('O arquivo tem partes aninhadas demais, umas dentro das outras: ele parece corrompido.') : err; }
   const items: ImportItem[] = [];
-  for (const r of ready) items.push({ ...r, twins: await twinsOf(r.data) });
+  for (const r of ready) items.push({ ...r, twins: r.twins ?? await twinsOf(r.data) });
   return { items, notes };
 }
 
@@ -419,18 +487,18 @@ export async function commitImport({ items, notes }: ReadImport, choices: Import
     if (c.how === 'skip') continue;
     try {
       // duas do arquivo trocando a mesma daqui: a segunda apagaria a primeira, então entra como nova
-      if (c.how === 'swap' && !swapped.some((s) => s.id === c.id)) { swapped.push(await swapCampaign(c.id, r.data, { sig: r.twins.find((t) => t.id === c.id)?.sig })); ids.push(c.id); }
-      else ids.push(await withoutHistory(() => importCampaignRaw(r.data, '')));
+      if (c.how === 'swap' && !swapped.some((s) => s.id === c.id)) { swapped.push(await swapCampaign(c.id, r.data, { sig: r.twins.find((t) => t.id === c.id)?.sig, ids: !!r.ai })); ids.push(c.id); if (r.send) await saveSend(r.send).catch(console.error); }
+      else ids.push(await withoutHistory(() => importCampaignRaw(r.data, r.ai ? ' (com as mudanças da IA)' : '')));
       ready.push(r);
     } catch (err) {
       if (!ids.length) throw err;
       throw new Error(`Só ${ids.length} de ${items.length} campanhas entraram. Parou em "${r.data.campaign.name}": ${errorMessage(err, 'falha ao gravar.')}`);
     }
   }
-  markExported(ids); // ela acabou de sair de um arquivo: o lembrete de cópia conta a partir de agora
+  markExported(ids.filter((id) => !swapped.some((s) => s.id === id && ready.some((r) => r.ai && r.twins[0].id === id)))); // ela acabou de sair de um arquivo: o lembrete de cópia conta a partir de agora
   const sum = (f: (d: CampaignExport) => number) => ready.reduce((s, r) => s + f(r.data), 0);
   const redrawn = ready.filter((r) => r.redrawn).length;
-  return { ids, swapped, redrawn, report: { campaigns: ids.length, entities: sum((d) => d.entities.length), relationships: sum((d) => d.relationships.length), sessions: sum((d) => d.sessions.length), redrawn, notes } as ImportReport };
+  return { ids, swapped, redrawn, report: { campaigns: ids.length, entities: sum((d) => d.entities.length), relationships: sum((d) => d.relationships.length), sessions: sum((d) => d.sessions.length), redrawn, notes, ai: ready.length === 1 ? ready[0].ai : undefined } as ImportReport };
 }
 
 /** Importa tudo como campanhas novas, sem perguntar. */
@@ -438,13 +506,13 @@ export const importFile = async (text: string) => commitImport(await readImport(
 
 /** Troca o conteúdo de uma campanha pelo do arquivo. O endereço, os backups e a cópia em pasta dela continuam valendo. */
 export interface Swapped { id: Id; backupId: Id; exported: number }
-async function swapCampaign(id: Id, data: CampaignExport, { sig: seen, keep }: { sig?: string; keep?: Id } = {}): Promise<Swapped> {
+async function swapCampaign(id: Id, data: CampaignExport, { sig: seen, keep, ids }: { sig?: string; keep?: Id; ids?: boolean } = {}): Promise<Swapped> {
   await settled(); // o que ainda estava sendo digitado entra no backup
   if (!(await db.campaigns.get(id))) throw new Error('A campanha que seria trocada não existe mais aqui.');
   if (seen && seen !== (await signature(id))) throw new Error('A campanha daqui mudou depois da comparação. Nada foi trocado: importe de novo.');
   const exported = lastExported(id);
   const { sig, backupId } = await makeBackup(id, SWAP_LABEL, keep);
-  await withoutHistory(() => importCampaignRaw(data, '', { id, sig }));
+  await withoutHistory(() => importCampaignRaw(data, '', { id, sig, keep: ids }));
   return { id, backupId, exported };
 }
 
@@ -452,7 +520,7 @@ async function swapCampaign(id: Id, data: CampaignExport, { sig: seen, keep }: {
 export async function swapBack({ id, backupId, exported }: Swapped) {
   const b = await db.backups.get(backupId);
   if (!b) throw new Error('Backup não encontrado.');
-  await swapCampaign(id, validateExport(JSON.parse(b.data)), { keep: backupId });
+  await swapCampaign(id, validateExport(JSON.parse(b.data)), { keep: backupId, ids: true });
   setExported(id, exported); // a de antes não veio de arquivo nenhum: o lembrete de cópia volta a valer para ela
 }
 
@@ -550,6 +618,16 @@ async function restoreBackupRaw(backupId: Id) {
   return importCampaign(JSON.parse(b.data), ` (restaurada ${when})`);
 }
 
+function downloadText(text: string, filename: string, type: string) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+/** Vai como .txt: toda IA aceita. */
+export const downloadForAi = async (id: Id, name: string) => downloadText(await aiFile(id), `${slug(name)}-para-ia.txt`, 'text/plain');
+
 /** `compact`: sem quebras de linha, para o backup de tudo ocupar menos. */
 export function downloadJSON(data: unknown, filename: string, compact = false) {
   let text: string;
@@ -558,12 +636,7 @@ export function downloadJSON(data: unknown, filename: string, compact = false) {
     if (err instanceof RangeError) throw new Error(compact ? 'As campanhas juntas passam do tamanho máximo de um arquivo. Exporte uma de cada vez.' : 'Esta campanha passa do tamanho máximo de um arquivo. Remova imagens grandes e tente de novo.');
     throw err;
   }
-  const blob = new Blob([text], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  downloadText(text, filename, 'application/json');
 }
 
 export const slug = (s: string) =>

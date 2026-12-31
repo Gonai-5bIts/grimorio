@@ -6,6 +6,7 @@ import type { Id } from '../db/types';
 import { plural } from '../lib/format';
 import { useBackLayer } from '../lib/layers';
 import { useUI } from '../lib/store';
+import { AiChanges } from './AiChanges';
 import { trapTab } from './Overlays';
 import { Btn, relTime } from './ui';
 
@@ -58,6 +59,19 @@ function Item({ item, choice, set, taken }: { item: ImportItem; choice: ImportCh
       {icon}<span><strong>{label}</strong><span className="muted small">{about}</span></span>
     </label>
   );
+  if (item.ai) {
+    return (
+      <section className="imp-item">
+        <h3>{t.name}</h3>
+        <AiChanges ai={item.ai} />
+        <div className="imp-opts" role="radiogroup" aria-label={`O que fazer com as mudanças em ${t.name}`}>
+          {opt('swap', <FolderInput size={17} />, 'Aplicar nesta campanha', busy ? 'Outra parte deste arquivo já vai mudar esta campanha.' : 'Antes, guarda um backup dela. Dá para voltar atrás.', busy)}
+          {opt('new', <CopyPlus size={17} />, 'Fazer uma cópia com as mudanças', 'A sua fica como está, e a cópia aparece ao lado.')}
+          {opt('skip', <X size={17} />, 'Não aplicar', 'Deixa tudo como está.')}
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="imp-item">
       <h3>{data.campaign.name}</h3>
@@ -109,7 +123,7 @@ function Ask({ items, done }: { items: ImportItem[]; done: (c: ImportChoice[] | 
   return (
     <div className="modal-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) done(null); }}>
       <div ref={box} className="modal imp" role="dialog" aria-modal="true" aria-labelledby="imp-t" tabIndex={-1}>
-        <h2 id="imp-t"><FileDown size={18} /> <span>{known.length === 1 ? 'Você já tem esta campanha' : `Você já tem ${known.length} destas campanhas`}</span></h2>
+        <h2 id="imp-t"><FileDown size={18} /> <span>{known.every(({ x }) => x.ai) ? 'O que a IA mudou' : known.length === 1 ? 'Você já tem esta campanha' : `Você já tem ${known.length} destas campanhas`}</span></h2>
         {fresh > 0 && <p className="small">{fresh === 1 ? 'Outra campanha do arquivo é nova e entra' : `Outras ${fresh} campanhas do arquivo são novas e entram`} normalmente.</p>}
         <div className="report-body">
           {known.map(({ x, i }) => <Item key={i} item={x} choice={choices[i]} taken={taken} set={(c) => setChoices((l) => l.map((y, k) => (k === i ? c : y)))} />)}

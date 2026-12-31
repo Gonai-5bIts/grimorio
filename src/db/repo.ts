@@ -48,7 +48,8 @@ export const setCover = (id: Id, cover: CampaignCover | null, image = '') =>
 export const deleteCampaign = (id: Id) => withoutHistory(() => deleteCampaignRaw(id));
 async function deleteCampaignRaw(id: Id) {
   const sessions = await db.sessions.where('campaignId').equals(id).primaryKeys();
-  await db.transaction('rw', [db.campaigns, db.entities, db.images, db.relationships, db.sessions, db.backups, db.maps, db.mapImages], async () => {
+  await db.transaction('rw', [db.campaigns, db.entities, db.images, db.relationships, db.sessions, db.backups, db.maps, db.mapImages, db.aiSends], async () => {
+    await db.aiSends.where('campaignId').equals(id).delete();
     await db.maps.where('campaignId').equals(id).delete();
     await db.mapImages.where('campaignId').equals(id).delete();
     await db.entities.where('campaignId').equals(id).delete();
@@ -58,7 +59,7 @@ async function deleteCampaignRaw(id: Id) {
     await db.backups.where('campaignId').equals(id).delete();
     await db.campaigns.delete(id);
   });
-  sessions.forEach(dropDrafts); dropStash(id);
+  sessions.forEach(dropDrafts); dropDrafts(id); dropStash(id);
 }
 
 // ---------- Entidades ----------

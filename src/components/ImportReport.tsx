@@ -8,6 +8,7 @@ import { errorMessage } from '../lib/save';
 import { plural } from '../lib/format';
 import { useUI } from '../lib/store';
 import { ProgressBtn } from './motion';
+import { aiSummary } from './AiChanges';
 import { trapTab } from './Overlays';
 import { Btn } from './ui';
 
@@ -22,46 +23,57 @@ function goBack(s: Swapped) {
   }, (err) => toast(errorMessage(err, 'Não deu para voltar.'), 'error'));
 }
 
-/** Escolhe o arquivo, importa e abre a campanha. Se algo foi ajustado ou ficou de fora, mostra o relatório. */
-export function ImportBtn({ children }: { children: ReactNode }) {
-  const file = useRef<HTMLInputElement>(null);
+/** Lê, pergunta, importa e abre a campanha. Se algo foi ajustado ou ficou de fora, mostra o relatório. `run` diz se importou. */
+export function useImporter() {
   const { toast, setImportReport, askImport, closeDrawer } = useUI();
   const importing = useUI((s) => s.importing);
-  const run = async (f: File) => {
-    if (useUI.getState().importing) return;
+  const run = async (text: () => Promise<string>): Promise<boolean> => {
+    if (useUI.getState().importing) return false;
     useUI.setState({ importing: true });
     try {
-      const read = await readImport(await f.text());
+      const read = await readImport(await text());
+      if (read.items.every((x) => x.ai && !x.ai.changes.length && !x.ai.links.length && !x.ai.types.length)) {
+        if (read.notes.some((n) => n.tone === 'lost')) { setImportReport({ campaigns: 0, entities: 0, relationships: 0, sessions: 0, redrawn: 0, notes: read.notes, ai: read.items[0].ai, nothing: true }); return false; }
+        toast(read.items.some((x) => x.ai?.gone.length) ? 'A IA só mexeu em fichas que você já excluiu. Nada mudou.' : 'Não achei nenhuma mudança nesta resposta: está tudo igual ao que você já tem.', 'info');
+        return false;
+      }
       if (read.items.every((x) => x.twins[0]?.relation === 'same')) {
         toast(read.items.length === 1 ? 'Você já tem esta campanha, igualzinha. Nada mudou.' : 'Você já tem todas estas campanhas, iguaizinhas. Nada mudou.', 'info');
-        return;
+        return false;
       }
       const choices = read.items.some((x) => x.twins.length) ? await askImport(read.items) : [];
-      if (!choices) return;
+      if (!choices) return false;
       const { ids, swapped, report } = await commitImport(read, choices);
-      if (!ids.length) return;
+      if (!ids.length) return false;
       if (swapped.length) closeDrawer(); // as fichas abertas eram da versão antiga
       const undo = swapped.length === 1 && ids.length === 1 ? () => goBack(swapped[0]) : undefined;
       if (report.notes.length) setImportReport({ ...report, undo }); // com o relatório aberto, a volta fica nele
       else if (undo) {
-        toast('Trocada pela do arquivo. A de antes está nos backups dela.', 'ok', {
+        toast(report.ai ? `Pronto: ${aiSummary(report.ai)}. Como estava antes, está nos backups.` : 'Trocada pela do arquivo. A de antes está nos backups dela.', 'ok', {
           label: 'Voltar à de antes', run: undo,
         });
       } else toast(`${ids.length > 1 ? `${ids.length} campanhas importadas` : 'Campanha importada'}: ${totals(report)}.${report.redrawn ? ' O mapa mental foi montado a partir das ligações.' : ''}`);
       if (ids.length === 1) go(ids[0], 'visao');
-    } catch (err) { toast(errorMessage(err, 'Falha ao importar.'), 'error'); } finally { useUI.setState({ importing: false }); }
+      return true;
+    } catch (err) { toast(errorMessage(err, 'Falha ao importar.'), 'error'); return false; } finally { useUI.setState({ importing: false }); }
   };
+  return { run, importing };
+}
+
+export function ImportBtn({ children }: { children: ReactNode }) {
+  const file = useRef<HTMLInputElement>(null);
+  const { run, importing } = useImporter();
   return (
     <>
       <Btn icon={<Upload size={16} />} aria-busy={importing} onClick={() => { if (!importing) file.current?.click(); }}>{importing ? 'Lendo o arquivo…' : children}</Btn>
       <input ref={file} type="file" accept=".json,.txt,application/json,text/plain" hidden aria-label="Arquivo da campanha"
-        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void run(f); }} />
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void run(() => f.text()); }} />
     </>
   );
 }
 
 const SHOWN = 6;
-function Notes({ list }: { list: ImportNote[] }) {
+export function Notes({ list }: { list: ImportNote[] }) {
   return (
     <ul className="report-list">
       {list.map((x) => (
@@ -81,7 +93,7 @@ function Notes({ list }: { list: ImportNote[] }) {
 
 /** O relatório em texto, pronto para colar na conversa com a IA que fez o arquivo. */
 export const reportText = (r: ImportReport) => [
-  'Importei o arquivo no Grimório e ele apontou estes problemas. Corrija e mande o JSON completo de novo.',
+  r.ai ? 'Importei sua resposta no Grimório e ele apontou estes problemas. Corrija só estes pontos e mande apenas as fichas mudadas, no mesmo formato.' : 'Importei o arquivo no Grimório e ele apontou estes problemas. Corrija e mande o JSON completo de novo.',
   ...(['lost', 'fixed'] as const).flatMap((tone) => {
     const list = r.notes.filter((x) => x.tone === tone);
     return list.length ? ['', tone === 'lost' ? 'FICOU DE FORA:' : 'O APP AJUSTOU SOZINHO (faça certo da próxima vez):', ...list.map((x) => `- ${x.text} (${x.count}): ${x.samples.slice(0, 40).join('; ')}`)] : [];
@@ -108,8 +120,8 @@ export function ImportReportDialog() {
   return (
     <div className="modal-scrim" onMouseDown={() => close(null)}>
       <div ref={box} className="modal import-report" role="dialog" aria-modal="true" aria-labelledby="ir-t" tabIndex={-1} onMouseDown={(e) => e.stopPropagation()}>
-        <h2 id="ir-t">{lost.length ? 'Importado, com partes de fora' : 'Importado, com ajustes'}</h2>
-        <p>Entraram {totals(r)}.{r.redrawn ? ' O mapa mental foi montado a partir das ligações.' : ''}</p>
+        <h2 id="ir-t">{r.nothing ? 'Nada mudou' : lost.length ? 'Importado, com partes de fora' : 'Importado, com ajustes'}</h2>
+        <p>{r.nothing ? 'Não deu para aproveitar o que a IA mandou, e a sua campanha ficou como estava.' : r.ai ? `Entrou o que a IA mudou: ${aiSummary(r.ai)}.` : `Entraram ${totals(r)}.`}{r.redrawn ? ' O mapa mental foi montado a partir das ligações.' : ''}</p>
         <div className="report-body">
           {lost.length > 0 && <section><h3 className="lost"><AlertTriangle size={16} /> Ficou de fora</h3><Notes list={lost} /></section>}
           {fixed.length > 0 && <section><h3><Wrench size={16} /> Ajustei para caber</h3><Notes list={fixed} /></section>}

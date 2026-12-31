@@ -30,9 +30,9 @@ const shape = (r: Awaited<ReturnType<typeof load>>) => {
 
 describe('leitura tolerante', () => {
   it('crases, texto em volta, vírgula sobrando, comentário e quebra de linha no texto', () => {
-    expect(parseLoose('Claro [veja]:\n```json\n{"a": [1, 2,], // oi\n "b": "x\ny\\u0041\\"", }\n```\nPronto!')).toEqual({ a: [1, 2], b: 'x\nyA"' });
-    expect(parseLoose('[{"a":1},]')).toEqual([{ a: 1 }]);
-    expect(Object.getPrototypeOf(parseLoose('{"__proto__": {"x": 1},}'))).toBe(Object.prototype);
+    expect(parseLoose('Claro [veja]:\n```json\n{"a": [1, 2,], // oi\n "b": "x\ny\\u0041\\"", }\n```\nPronto!')).toEqual([{ a: [1, 2], b: 'x\nyA"' }]);
+    expect(parseLoose('[{"a":1},]')).toEqual([[{ a: 1 }]]);
+    expect(Object.getPrototypeOf(parseLoose('{"__proto__": {"x": 1},}')[0])).toBe(Object.prototype);
   });
   it('diz o que há de errado', () => {
     expect(() => parseLoose(text.slice(0, -40))).toThrow(/cortado/);

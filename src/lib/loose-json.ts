@@ -4,7 +4,8 @@
 
 const ESC: Record<string, string> = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', '"': '"', '\\': '\\', '/': '/' };
 
-export function parseLoose(src: string): unknown {
+/** Tudo o que houver de JSON no texto. Do segundo em diante, só o que claramente é um: `{ "` ou `[ {`. */
+export function parseLoose(src: string): unknown[] {
   // começo de verdade: a primeira chave, ou um colchete que abra uma lista de objetos
   const start = src.search(/\{|\[\s*\{/);
   if (start < 0) throw new Error('O arquivo não é um JSON válido: não achei nenhum { nele.');
@@ -68,5 +69,15 @@ export function parseLoose(src: string): unknown {
     i += m[0].length;
     return JSON.parse(m[0]);
   };
-  return value(0);
+  const all = [value(0)];
+  for (;;) {
+    const next = src.slice(i).search(/\{\s*"[^"\n]*"\s*:|\[\s*\{\s*"/);
+    if (next < 0) return all;
+    i += next; const at = i;
+    try { all.push(value(0)); } catch (err) {
+      // um exemplo solto no meio da conversa não derruba o que já foi lido; um pedaço da campanha com defeito, sim
+      if (/"(entities|elementos|sessions|relationships|edicaoPorIA|format)"|[0-9a-f]{8}-[0-9a-f]{4}-/i.test(src.slice(at, at + 3000))) throw err;
+      i = Math.max(i, at + 1);
+    }
+  }
 }

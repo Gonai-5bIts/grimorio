@@ -8,7 +8,8 @@ import { useUI } from '../lib/store';
 import { save } from '../lib/save';
 import { updateCampaign, uid } from '../db/repo';
 import { createBackup, downloadAll, downloadCampaign, restoreBackup, slug } from '../db/io';
-import { AiGuideBtn, HoldBtn, ProgressBtn } from '../components/motion';
+import { HoldBtn, ProgressBtn } from '../components/motion';
+import { AiPanel } from '../components/AiPanel';
 import { FolderPanel } from '../components/FolderCopy';
 import { ImportBtn } from '../components/ImportReport';
 import { SendBtn } from '../components/SendBtn';
@@ -79,15 +80,16 @@ export function SettingsPage() {
 
       <section className="panel">
         <h2>Exportar e importar</h2>
-        <p className="muted small">O arquivo JSON contém tudo (inclusive imagens). {canSend() && 'Enviar manda esse arquivo por WhatsApp, Drive ou e-mail, para abrir em outro aparelho. '}Importar cria uma campanha nova; se você já tiver a do arquivo, pergunta antes de trocar. Para uma IA editar esta campanha, mande o arquivo exportado (as instruções já vão dentro). Para criar uma do zero, cole o guia na conversa com ela.</p>
+        <p className="muted small">O arquivo JSON contém tudo (inclusive imagens). {canSend() && 'Enviar manda esse arquivo por WhatsApp, Drive ou e-mail, para abrir em outro aparelho. '}Importar cria uma campanha nova; se você já tiver a do arquivo, pergunta antes de trocar.</p>
         <div className="row gap wrap">
           {canSend() && <SendBtn c={campaign} variant="primary">Enviar campanha</SendBtn>}
           <ProgressBtn variant={canSend() ? 'subtle' : 'primary'} icon={<Download size={16} />} doneLabel="Exportada" run={() => downloadCampaign(campaign.id, `${slug(campaign.name)}.json`)}>Exportar esta campanha</ProgressBtn>
           <ProgressBtn icon={<HardDrive size={16} />} doneLabel="Backup baixado" run={downloadAll}>Backup de todas as campanhas</ProgressBtn>
           <ImportBtn>Importar arquivo</ImportBtn>
-          <AiGuideBtn />
         </div>
       </section>
+
+      <AiPanel campaign={campaign} />
 
       <FolderPanel campaignId={campaign.id} />
 

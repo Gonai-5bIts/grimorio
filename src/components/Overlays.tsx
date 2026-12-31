@@ -5,7 +5,7 @@ import { useBackLayer } from '../lib/layers';
 import { useUI } from '../lib/store';
 import { Btn } from './ui';
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'summary, a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
 
 /** Mantém o Tab circulando dentro de `root` (janelas modais). */
 export function trapTab(e: KeyboardEvent, root: HTMLElement) {

@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { Backup, Campaign, CampaignMap, Entity, EntityImage, MapImage, Relationship, Session } from './types';
+import type { AiSend, Backup, Campaign, CampaignMap, Entity, EntityImage, MapImage, Relationship, Session } from './types';
 
 export class GrimorioDB extends Dexie {
   campaigns!: Table<Campaign, string>;
@@ -10,6 +10,7 @@ export class GrimorioDB extends Dexie {
   backups!: Table<Backup, string>;
   maps!: Table<CampaignMap, string>;
   mapImages!: Table<MapImage, string>;
+  aiSends!: Table<AiSend, string>;
 
   constructor(name = 'grimorio') {
     super(name);
@@ -33,6 +34,8 @@ export class GrimorioDB extends Dexie {
     });
     // v3: mapas (imagem + marcadores + links externos); a imagem fica à parte, como em v2
     this.version(3).stores({ maps: 'id, campaignId', mapImages: 'id, campaignId' });
+    // v4: o que foi mandado para uma IA, para comparar quando a resposta voltar
+    this.version(4).stores({ aiSends: 'id, campaignId' });
   }
 }
 
