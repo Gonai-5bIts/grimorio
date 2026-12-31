@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { setTheme, useLook, type Theme } from '../lib/theme';
+import { remember } from '../lib/remember';
 import {
   LayoutDashboard, Network, CalendarDays, Settings, Search, BookOpen, Menu, Check, Loader2, AlertTriangle, ChevronsUpDown,
   Undo2, Redo2, GanttChart, Swords, Download, X, Map as MapIcon, Moon, Sun,
@@ -248,7 +249,7 @@ function ExportReminder({ busy }: { busy: boolean }) {
       {canSend() ? <SendBtn c={campaign} variant="primary" size="sm" onDone={() => force((n) => n + 1)}>Guardar</SendBtn> : <ProgressBtn variant="primary" size="sm" doneLabel="Exportada" run={() => downloadCampaign(campaign.id, `${slug(campaign.name)}.json`)} onDone={() => force((n) => n + 1)}>Exportar agora</ProgressBtn>}
       {folder === 'off' && canUseFolder() && <a className="btn btn-subtle btn-sm" href={href(campaign.id, 'config')}>Copiar sozinho</a>}
       <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Lembrar daqui a 3 dias" title="Lembrar daqui a 3 dias"
-        onClick={() => { const t = Date.now() + 3 * DAY; localStorage.setItem(snoozeKey, String(t)); setSnooze(t); }}><X size={15} /></button>
+        onClick={() => { const t = Date.now() + 3 * DAY; remember(snoozeKey, String(t)); setSnooze(t); }}><X size={15} /></button>
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { COMPACT, hasTouch, isCompact, isLow, isTouch } from '../lib/device';
 import { fmtNum, parseNumber, plural } from '../lib/format';
 import { useBackLayer } from '../lib/layers';
 import { useMedia } from '../lib/narrow';
+import { remember } from '../lib/remember';
 import { isFiltering, KNOWN, NO_FILTER, passes, pinCenter, pinName, pinPx, pinTitle, type Brush, type PinFilter } from '../lib/pins';
 import { useUI } from '../lib/store';
 import { Menu } from './Menu';
@@ -389,7 +390,7 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
     }
     const byTouch = e.pointerType === 'touch'; // o dedo treme mais que o mouse
     if (!g.moved && dist(p, g.s) < (byTouch ? (g.kind === 'pin' ? 3 : 10) : 5)) return;
-    if (!g.moved && byTouch) g.s = p; // sem isso o mapa daria um salto ao começar
+    if (!g.moved && byTouch && g.kind === 'pan') g.s = p; // sem isso o mapa daria um salto ao começar
     g.moved = true;
     if (g.kind === 'pan') { userMoved.current = true; apply({ ...g.v, x: g.v.x + p.x - g.s.x, y: g.v.y + p.y - g.s.y }); return; }
     const v = viewRef.current; // anda o mesmo que o dedo andou: o marcador não pula para debaixo dele
@@ -447,8 +448,8 @@ export const MapViewer = forwardRef<MapViewerHandle, Props>(function MapViewer(p
   const sel = selected ? map.pins.find((p) => p.id === selected) : undefined;
   const nPins = map.pins.length;
   const under = party ? map.pins.find((p) => p.x === party.x && p.y === party.y) : undefined;
-  const pickNames = (v: Names) => { setNames(v); localStorage.setItem('grimorio:map-names', v); };
-  const pickJump = (v: boolean) => { setJump(v); localStorage.setItem('grimorio:map-click', v ? 'mental' : 'cartao'); };
+  const pickNames = (v: Names) => { setNames(v); remember('grimorio:map-names', v); };
+  const pickJump = (v: boolean) => { setJump(v); remember('grimorio:map-click', v ? 'mental' : 'cartao'); };
 
   // no computador o painel de Medir vai para a coluna ao lado: por cima, taparia o caminho
   const beside = !fs && !compact ? props.panel : null;

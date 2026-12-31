@@ -27,6 +27,7 @@ import { db } from '../db/db';
 import { go, useRoute } from '../lib/router';
 import { COMPACT, lessMotion } from '../lib/device';
 import { useMedia } from '../lib/narrow';
+import { remember } from '../lib/remember';
 import { useBackLayers } from '../lib/layers';
 import { norm } from '../lib/search';
 import { branchPairs, layoutMindMap, NODE_H, NODE_W, pairKey, placeMissing, startPoint } from '../lib/mindmap';
@@ -76,7 +77,7 @@ function MapInner() {
   const [soft, setSoft] = useState<boolean>(saved.soft ?? true);
   const [q, setQ] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
-  useEffect(() => { localStorage.setItem(fkey, JSON.stringify({ hidden, tag, showDerived, soft })); }, [fkey, hidden, tag, showDerived, soft]);
+  useEffect(() => { remember(fkey, JSON.stringify({ hidden, tag, showDerived, soft })); }, [fkey, hidden, tag, showDerived, soft]);
 
   // no toque, o dedo quase sempre começa em cima de um cartão: arrastar move o mapa, e mudar cartões de lugar é
   // um modo à parte. Vale o ponteiro em uso, não o tamanho da tela (há computador com tela de toque)
@@ -331,7 +332,7 @@ function MapInner() {
   };
   const keepView = (v: { x: number; y: number; zoom: number }) => {
     const b = wrap.current?.getBoundingClientRect(); if (!compact || !b?.width) return;
-    try { localStorage.setItem(vkey, JSON.stringify({ x: Math.round((b.width / 2 - v.x) / v.zoom), y: Math.round((b.height / 2 - v.y) / v.zoom), zoom: +v.zoom.toFixed(3) })); } catch { /* sem espaço: só não lembra */ }
+    remember(vkey, JSON.stringify({ x: Math.round((b.width / 2 - v.x) / v.zoom), y: Math.round((b.height / 2 - v.y) / v.zoom), zoom: +v.zoom.toFixed(3) }));
   };
 
   // no celular estes painéis cobrem o mapa: o Voltar fecha o que estiver aberto

@@ -562,6 +562,7 @@ select.input { cursor: pointer; }
   .map-wrap .map-toolbar { right: 0; margin: 10px; gap: 6px; } .map-toolbar > .map-search { flex: 1 1 calc(100% - 130px); } .map-toolbar > .map-search input { flex: 1; min-width: 0; width: 100%; }
   .map-toolbar > .btn { flex: 1 1 0; padding: 0 6px; gap: 5px; box-shadow: var(--shadow); }
   .map-wrap .map-toolbar:has(.menu-pop) { z-index: 13; }
+  .map-wrap .map-empty { top: auto; bottom: 90px; margin: 0 !important; width: calc(100% - 32px); pointer-events: none; } /* no meio cobriria os botões */
   .map-wrap :is(.map-filters, .edge-editor) {
     z-index: 12; top: auto !important; left: 0; right: 0; bottom: 0; width: auto; margin: 0 !important; max-height: 70%; overflow-y: auto; overscroll-behavior: contain;
     border-radius: 16px 16px 0 0; box-shadow: 0 -10px 30px rgb(0 0 0 / .4); animation: sheet-up .32s var(--ease);

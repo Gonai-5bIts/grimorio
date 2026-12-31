@@ -1,5 +1,6 @@
 import { Suspense, useEffect } from 'react';
 import { CampaignProvider, useCampaign } from './lib/campaign';
+import { remember } from './lib/remember';
 import { dropQuery, useRoute } from './lib/router';
 import { useUI } from './lib/store';
 import { kindBySection } from './lib/kinds';
@@ -95,7 +96,7 @@ function AutoBackup() {
   const { campaign } = useCampaign();
   useEffect(() => {
     const id = campaign.id;
-    localStorage.setItem('grimorio:last', id);
+    remember('grimorio:last', id);
     const run = () => createBackup(id).catch(backupFailed);
     const start = setTimeout(run, 1200); // depois da animação de abrir
     const t = setInterval(run, 10 * 60 * 1000);

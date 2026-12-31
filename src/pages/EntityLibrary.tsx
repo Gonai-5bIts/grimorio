@@ -3,6 +3,7 @@ import { LayoutGrid, List, Plus, Star, FolderTree, ChevronRight, Search, Sliders
 import { FavStar, Segmented } from '../components/motion';
 import type { Entity, EntityKind } from '../db/types';
 import { useCampaign, connectionsOf } from '../lib/campaign';
+import { remember } from '../lib/remember';
 import { KINDS } from '../lib/kinds';
 import { useUI } from '../lib/store';
 import { save } from '../lib/save';
@@ -19,7 +20,7 @@ export function EntityLibrary({ kind }: { kind: EntityKind }) {
   const def = KINDS[kind];
   const openEntity = useUI((s) => s.openEntity);
   const [view, setViewRaw] = useState<View>(() => (localStorage.getItem(`grimorio:view:${kind}`) as View) || 'cards');
-  const setView = (v: View) => { setViewRaw(v); localStorage.setItem(`grimorio:view:${kind}`, v); };
+  const setView = (v: View) => { setViewRaw(v); remember(`grimorio:view:${kind}`, v); };
   const [q, setQ] = useState('');
   const [pickedCat, setCat] = useState('');
   const [pickedTag, setTag] = useState('');

@@ -18,6 +18,7 @@ import { newStep } from '../lib/history';
 import { shrinkImage } from '../lib/image';
 import { COMPACT, hasTouch, isCompact, isTouch } from '../lib/device';
 import { useMedia } from '../lib/narrow';
+import { remember } from '../lib/remember';
 import { replaceUrl } from '../lib/layers';
 import { cleanLook, colorFor, DEFAULT_BRUSH, isFiltering, isHex, nextText, NO_FILTER, passes, pinName, pinTitle, type Brush, type PinFilter } from '../lib/pins';
 import { norm } from '../lib/search';
@@ -219,7 +220,7 @@ function MapEditor({ m, maps }: { m: CampaignMap; maps: CampaignMap[] }) {
   const [sheet, setSheet] = useState(false); // tela estreita: a lateral vira uma folha
   const [brush, setBrushRaw] = useState<Brush>(() => readBrush(d.campaign.id));
   const setBrush = (b: Brush) => { setBrushRaw(b); try { localStorage.setItem(brushKey(d.campaign.id), JSON.stringify(b)); } catch { /* sem espaço: vale só agora */ } };
-  const closeHelp = () => { setHelp(false); localStorage.setItem('grimorio:map-help', '1'); };
+  const closeHelp = () => { setHelp(false); remember('grimorio:map-help', '1'); };
   const [fresh, setFresh] = useState<Id | null>(null);
   const [filter, setFilter] = useState<PinFilter>(NO_FILTER); // vale só enquanto o mapa está aberto
   // fila de "Ainda fora deste mapa": o ref anda na hora, para dois toques rápidos não porem o mesmo elemento
